@@ -12,8 +12,9 @@ import com.sierracode.norte.data.local.entity.*
     entities = [
         Document::class, Expense::class,
         Goal::class, Debt::class,
+        GoalMovement::class,
     ],
-    version = 4,                 // ← subimos de 3 a 4
+    version = 5,                 // ← subimos a 5 para incluir goal_movements
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -24,6 +25,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun debtDao(): DebtDao
 
     companion object {
+        const val SCHEMA_VERSION = 5
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_expenses_dateEpochDay` ON `expenses` (`dateEpochDay`)")
@@ -87,6 +90,24 @@ abstract class AppDatabase : RoomDatabase() {
                 // 4. Índices útiles para los nuevos filtros
                 // ---------------------------------------------------------------
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_expenses_type` ON `expenses` (`type`)")
+            }
+        }
+
+        // ⬇️ NUEVA: crea la tabla de movimientos de metas (GoalMovement)
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `goal_movements` (
+                        `id` TEXT NOT NULL,
+                        `goalId` TEXT NOT NULL,
+                        `amountCents` INTEGER NOT NULL,
+                        `description` TEXT,
+                        `timestamp` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
             }
         }
     }

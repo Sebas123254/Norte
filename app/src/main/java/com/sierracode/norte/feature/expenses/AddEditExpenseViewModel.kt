@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.sierracode.norte.data.local.entity.*
 import com.sierracode.norte.data.local.repository.ExpenseRepository
 import com.sierracode.norte.data.settings.SettingsStore
+import com.sierracode.norte.util.parseMoneyToCents
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
@@ -69,8 +70,8 @@ class AddEditExpenseViewModel @Inject constructor(
 
     // ---- Setters públicos (renombrados para no chocar con los setters JVM) ----
     fun onAmountChange(raw: String) {
-        val cleaned = raw.filter { it.isDigit() || it == '.' }
-        if (cleaned.count { it == '.' } <= 1) { amountText = cleaned; error = null }
+        val cleaned = raw.filter { it.isDigit() || it == '.' || it == ',' }
+        if (cleaned.count { it == '.' || it == ',' } <= 1) { amountText = cleaned; error = null }
     }
 
     fun onTypeChange(t: TransactionType) { type = t }
@@ -145,11 +146,7 @@ class AddEditExpenseViewModel @Inject constructor(
         else -> null
     }
 
-    private fun parseCents(text: String): Long? {
-        val d = text.toDoubleOrNull() ?: return null
-        if (d <= 0.0) return null
-        return (d * 100).toLong()
-    }
+    private fun parseCents(text: String): Long? = parseMoneyToCents(text)
 
     companion object {
         const val MAX_AMOUNT_CENTS = 100_000_000L

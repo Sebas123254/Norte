@@ -1,5 +1,10 @@
 package com.sierracode.norte.feature.settings
 
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -8,42 +13,60 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BrightnessMedium
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Paid
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.sierracode.norte.R
 import com.sierracode.norte.data.CurrencyConverter
+import com.sierracode.norte.data.backup.BackupManager
 import com.sierracode.norte.data.settings.AppSettings
 import com.sierracode.norte.data.settings.AppThemeConfig
 import com.sierracode.norte.data.settings.SettingsStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsStore: SettingsStore,
-    private val currencyConverter: CurrencyConverter
+    private val currencyConverter: CurrencyConverter,
+    private val backupManager: BackupManager
 ) : ViewModel() {
 
     val settings = settingsStore.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
     var isConverting by mutableStateOf(false)
+        private set
+
+    var isProcessingBackup by mutableStateOf(false)
         private set
 
     fun setTheme(theme: AppThemeConfig) = viewModelScope.launch {
@@ -63,6 +86,64 @@ class SettingsViewModel @Inject constructor(
             isConverting = false
         }
     }
+
+    fun exportBackup(uri: Uri, context: Context, onComplete: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            isProcessingBackup = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { os ->
+                        backupManager.exportBackup(os)
+                    } ?: throw IOException("No se pudo abrir el destino de archivo.")
+                }
+            }
+            isProcessingBackup = false
+            onComplete(result)
+        }
+    }
+
+    fun importBackup(uri: Uri, context: Context, onComplete: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            isProcessingBackup = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                        backupManager.importBackup(inputStream)
+                    } ?: throw IOException("No se pudo leer el archivo seleccionado.")
+                }
+            }
+            isProcessingBackup = false
+            onComplete(result)
+        }
+    }
+
+    fun exportExpensesCsv(uri: Uri, context: Context, onComplete: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            isProcessingBackup = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { os ->
+                        backupManager.exportExpensesToCsv(os)
+                    } ?: throw IOException("No se pudo abrir el destino de archivo.")
+                }
+            }
+            isProcessingBackup = false
+            onComplete(result)
+        }
+    }
+
+    fun clearAllData(onComplete: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            isProcessingBackup = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    backupManager.clearAllData()
+                }
+            }
+            isProcessingBackup = false
+            onComplete(result)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,11 +152,76 @@ fun SettingsScreen(
     nav: NavController,
     vm: SettingsViewModel = hiltViewModel()
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
     val settings by vm.settings.collectAsState()
     var targetCurrencyForChange by remember { mutableStateOf<String?>(null) }
     var showReminderDialog by remember { mutableStateOf(false) }
+    var showClearConfirmationDialog by remember { mutableStateOf(false) }
+
+    val successExportBackupMsg = stringResource(R.string.settings_backup_export_success)
+    val successRestoreBackupMsg = stringResource(R.string.settings_backup_restore_success)
+    val successExportCsvMsg = stringResource(R.string.settings_csv_export_success)
+    val successClearDataMsg = stringResource(R.string.settings_data_cleared_success)
+
+    // Lanzador para Exportar ZIP de Respaldo
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            vm.exportBackup(uri, context) { result ->
+                coroutineScope.launch {
+                    val message = if (result.isSuccess) {
+                        successExportBackupMsg
+                    } else {
+                        "Error al exportar: ${result.exceptionOrNull()?.localizedMessage ?: "Error desconocido"}"
+                    }
+                    snackbarHostState.showSnackbar(message)
+                }
+            }
+        }
+    }
+
+    // Lanzador para Restaurar ZIP de Respaldo
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            vm.importBackup(uri, context) { result ->
+                coroutineScope.launch {
+                    val message = if (result.isSuccess) {
+                        successRestoreBackupMsg
+                    } else {
+                        "Error al restaurar: ${result.exceptionOrNull()?.localizedMessage ?: "Error desconocido"}"
+                    }
+                    snackbarHostState.showSnackbar(message)
+                }
+            }
+        }
+    }
+
+    // Lanzador para Exportar Gastos a CSV
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            vm.exportExpensesCsv(uri, context) { result ->
+                coroutineScope.launch {
+                    val message = if (result.isSuccess) {
+                        successExportCsvMsg
+                    } else {
+                        "Error al exportar CSV: ${result.exceptionOrNull()?.localizedMessage ?: "Error desconocido"}"
+                    }
+                    snackbarHostState.showSnackbar(message)
+                }
+            }
+        }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
@@ -198,7 +344,179 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            // Sección de Respaldo y Restauración
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.settings_backup_section),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.settings_backup_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Button(
+                        onClick = {
+                            val timestamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").format(LocalDateTime.now())
+                            exportBackupLauncher.launch("norte_backup_$timestamp.zip")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !vm.isProcessingBackup
+                    ) {
+                        Icon(Icons.Filled.CloudDownload, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.settings_export_backup_btn))
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            importBackupLauncher.launch(
+                                arrayOf(
+                                    "application/zip",
+                                    "application/x-zip-compressed",
+                                    "application/octet-stream",
+                                    "*/*"
+                                )
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !vm.isProcessingBackup
+                    ) {
+                        Icon(Icons.Filled.CloudUpload, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.settings_restore_backup_btn))
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val date = DateTimeFormatter.ofPattern("yyyyMMdd").format(LocalDate.now())
+                            exportCsvLauncher.launch("gastos_norte_$date.csv")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !vm.isProcessingBackup
+                    ) {
+                        Icon(Icons.Filled.TableChart, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.settings_export_csv_btn))
+                    }
+                }
+            }
+
+            // Sección de Zona de Peligro (Borrar todos los datos)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.settings_danger_zone_section),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.settings_danger_zone_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Button(
+                        onClick = { showClearConfirmationDialog = true },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !vm.isProcessingBackup
+                    ) {
+                        Icon(Icons.Filled.DeleteForever, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.settings_clear_all_data_btn))
+                    }
+                }
+            }
         }
+    }
+
+    // Diálogo de Progreso al Procesar Respaldo / Restauración / Limpieza
+    if (vm.isProcessingBackup) {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+        ) {
+            Card(
+                modifier = Modifier.padding(16.dp),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Row(
+                    modifier = Modifier.padding(24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    CircularProgressIndicator()
+                    Text("Procesando datos…", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+
+    // Diálogo de Confirmación para "Borrar todos los datos"
+    if (showClearConfirmationDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirmationDialog = false },
+            icon = {
+                Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            },
+            title = {
+                Text(stringResource(R.string.settings_clear_dialog_title))
+            },
+            text = {
+                Text(stringResource(R.string.settings_clear_dialog_message))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirmationDialog = false
+                        vm.clearAllData { result ->
+                            coroutineScope.launch {
+                                val message = if (result.isSuccess) {
+                                    successClearDataMsg
+                                } else {
+                                    "Error al borrar datos: ${result.exceptionOrNull()?.localizedMessage ?: "Error desconocido"}"
+                                }
+                                snackbarHostState.showSnackbar(message)
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_clear_dialog_confirm),
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirmationDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 
     // Diálogo de Días de Anticipación

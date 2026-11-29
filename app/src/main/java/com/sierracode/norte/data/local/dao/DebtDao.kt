@@ -26,4 +26,7 @@ interface DebtDao {
 
     @Delete
     suspend fun delete(d: Debt)
+
+    @Query("DELETE FROM debts")
+    suspend fun deleteAll()
 }

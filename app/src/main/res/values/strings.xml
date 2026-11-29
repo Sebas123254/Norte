@@ -8,6 +8,7 @@
     <string name="nav_goals">Metas</string>
     <string name="nav_debts">Deudas</string>
     <string name="nav_settings">Ajustes</string>
+    <string name="nav_statistics">Estadísticas</string>
 
     <!-- Acciones Comunes -->
     <string name="action_save">Guardar</string>
@@ -19,14 +20,39 @@
     <!-- Dashboard -->
     <string name="dashboard_title">Norte</string>
     <string name="dashboard_summary_month">Resumen del mes</string>
+    <string name="dashboard_view_movements">Ver movimientos</string>
+    <string name="dashboard_amount_hidden">••••••</string>
+    <string name="dashboard_hide_amounts">Ocultar importes</string>
+    <string name="dashboard_show_amounts">Mostrar importes</string>
+    <string name="dashboard_balance_surplus">Superávit en el mes</string>
+    <string name="dashboard_balance_deficit">Déficit en el mes</string>
+    <string name="dashboard_balance_even">Balance equilibrado</string>
+    <string name="dashboard_spending_ratio">%1$d%% de tus ingresos este mes</string>
     <string name="dashboard_card_documents">Documentos</string>
     <string name="dashboard_card_documents_format">%1$d registrados · %2$d por vencer</string>
-    <string name="dashboard_card_spent_month">Gastos del mes</string>
-    <string name="dashboard_card_income_month">Ingresos del mes</string>
+    <string name="dashboard_card_spent_month">Gasto del mes</string>
+    <string name="dashboard_card_income_month">Ingreso del mes</string>
     <string name="dashboard_card_balance">Balance</string>
     <string name="dashboard_card_active_goals">Metas activas</string>
+    <string name="dashboard_card_nearest_goal">Meta más próxima</string>
+    <string name="dashboard_card_expiring_docs">Documentos por vencer</string>
+    <string name="dashboard_no_expiring_docs">Sin documentos próximos a vencer</string>
+    <string name="dashboard_no_goals">Sin metas activas registradas</string>
     <string name="dashboard_card_total_debt">Deuda total</string>
+    <string name="dashboard_view_all_stats">Ver estadísticas y gráficas</string>
     <string name="dashboard_settings_button">Ajustes</string>
+
+    <!-- Estadísticas -->
+    <string name="stats_title">Estadísticas</string>
+    <string name="stats_period_6_months">6 meses</string>
+    <string name="stats_period_12_months">12 meses</string>
+    <string name="stats_period_all">Todo</string>
+    <string name="stats_monthly_expenses_title">Gasto por mes</string>
+    <string name="stats_category_distribution_title">Distribución por categoría</string>
+    <string name="stats_month_comparison_title">Comparación con mes anterior</string>
+    <string name="stats_empty_expenses">Sin gastos en este período</string>
+    <string name="stats_empty_all">No hay gastos registrados aún</string>
+    <string name="stats_total_spent_period">Total gastado en período</string>
 
     <!-- Documentos -->
     <string name="documents_empty">No hay documentos registrados</string>
@@ -153,4 +179,21 @@
     <string name="settings_currency_confirm_btn">Convertir montos</string>
     <string name="settings_currency_error_invalid_rate">Ingresa una tasa de cambio válida mayor a 0</string>
     <string name="settings_currency_converting">Convirtiendo montos…</string>
+
+    <!-- Copia de seguridad y Restauración -->
+    <string name="settings_backup_section">Copia de Seguridad y Datos</string>
+    <string name="settings_backup_desc">Exporta o restaura todos tus datos y archivos adjuntos en un archivo ZIP, o exporta tus gastos a CSV.</string>
+    <string name="settings_export_backup_btn">Exportar copia de seguridad (ZIP)</string>
+    <string name="settings_restore_backup_btn">Restaurar copia de seguridad (ZIP)</string>
+    <string name="settings_export_csv_btn">Exportar gastos a CSV</string>
+    <string name="settings_danger_zone_section">Zona de peligro</string>
+    <string name="settings_danger_zone_desc">Elimina todos los registros de la aplicación y archivos adjuntos de forma permanente.</string>
+    <string name="settings_clear_all_data_btn">Borrar todos los datos</string>
+    <string name="settings_clear_dialog_title">¿Borrar todos los datos?</string>
+    <string name="settings_clear_dialog_message">Se eliminarán permanentemente todos tus gastos, documentos, metas, deudas y archivos adjuntos. Esta acción no se puede deshacer a menos que cuentes con una copia de seguridad.</string>
+    <string name="settings_clear_dialog_confirm">Sí, borrar todo</string>
+    <string name="settings_backup_export_success">Copia de seguridad exportada con éxito</string>
+    <string name="settings_backup_restore_success">Copia de seguridad restaurada con éxito</string>
+    <string name="settings_csv_export_success">Gastos exportados a CSV con éxito</string>
+    <string name="settings_data_cleared_success">Todos los datos han sido eliminados</string>
 </resources>

@@ -1,114 +1,1611 @@
 package com.sierracode.norte.feature.goals
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.sierracode.norte.R
-import com.sierracode.norte.data.local.entity.*
+import com.sierracode.norte.data.local.entity.Goal
+import com.sierracode.norte.data.local.entity.GoalMovement
+import com.sierracode.norte.data.local.entity.GoalPriority
+import com.sierracode.norte.data.local.entity.GoalStatus
 import com.sierracode.norte.data.local.repository.GoalRepository
 import com.sierracode.norte.data.settings.SettingsStore
+import com.sierracode.norte.ui.components.FilterPanelToggle
+import com.sierracode.norte.ui.theme.ExtendedTheme
 import com.sierracode.norte.util.money
+import com.sierracode.norte.util.parseMoneyToCents
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import java.util.UUID
 import javax.inject.Inject
+import kotlin.math.abs
+
+// =============================================================
+// ENUMS & HELPERS
+// =============================================================
+
+enum class GoalStatusFilter {
+    TODAS,
+    PENDIENTES,
+    COMPLETADAS
+}
+
+fun GoalPriority.label(): String = when (this) {
+    GoalPriority.ALTA -> "Alta"
+    GoalPriority.MEDIA -> "Media"
+    GoalPriority.BAJA -> "Baja"
+}
+
+@Composable
+fun GoalPriority.color(): Color = when (this) {
+    GoalPriority.ALTA -> MaterialTheme.colorScheme.error
+    GoalPriority.MEDIA -> ExtendedTheme.warning
+    GoalPriority.BAJA -> ExtendedTheme.success
+}
+
+@Composable
+fun GoalPriority.containerColor(): Color = when (this) {
+    GoalPriority.ALTA -> MaterialTheme.colorScheme.errorContainer
+    GoalPriority.MEDIA -> ExtendedTheme.warningContainer
+    GoalPriority.BAJA -> ExtendedTheme.successContainer
+}
+
+fun GoalStatus.label(): String = when (this) {
+    GoalStatus.PENDIENTE -> "Pendiente"
+    GoalStatus.EN_PROGRESO -> "En progreso"
+    GoalStatus.COMPLETADO -> "Completada"
+}
+
+@Composable
+fun GoalStatus.color(): Color = when (this) {
+    GoalStatus.PENDIENTE -> MaterialTheme.colorScheme.onSurfaceVariant
+    GoalStatus.EN_PROGRESO -> MaterialTheme.colorScheme.primary
+    GoalStatus.COMPLETADO -> ExtendedTheme.success
+}
+
+@Composable
+fun GoalStatus.containerColor(): Color = when (this) {
+    GoalStatus.PENDIENTE -> MaterialTheme.colorScheme.surfaceVariant
+    GoalStatus.EN_PROGRESO -> MaterialTheme.colorScheme.primaryContainer
+    GoalStatus.COMPLETADO -> ExtendedTheme.successContainer
+}
+
+private fun formatTimestamp(epochMillis: Long): String {
+    val ldt = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
+    return ldt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+}
+
+private fun formatEpochDay(epochDay: Long): String {
+    val date = LocalDate.ofEpochDay(epochDay)
+    return date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+}
+
+private fun centsToInputString(cents: Long): String {
+    if (cents <= 0L) return ""
+    val amount = cents / 100.0
+    return if (amount % 1.0 == 0.0) amount.toLong().toString() else "%.2f".format(Locale.US, amount)
+}
+
+// =============================================================
+// VIEW MODEL
+// =============================================================
+
+data class DeletedGoalUndo(
+    val goal: Goal,
+    val movements: List<GoalMovement>
+)
 
 @HiltViewModel
 class GoalsViewModel @Inject constructor(
     private val repo: GoalRepository,
     settingsStore: SettingsStore
 ) : ViewModel() {
-    val baseCurrency = settingsStore.settings.map { it.baseCurrency }
 
-    val goals = repo.observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val baseCurrency: StateFlow<String> =
+        settingsStore.settings
+            .map { it.baseCurrency }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = "MXN"
+            )
 
-    fun add(title: String, targetCents: Long) = viewModelScope.launch {
-        repo.upsert(Goal(title = title, targetAmountCents = targetCents))
+    val goals: StateFlow<List<Goal>> =
+        repo.observeAll()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyList()
+            )
+
+    private val _filterStatus = MutableStateFlow(GoalStatusFilter.TODAS)
+    val filterStatus: StateFlow<GoalStatusFilter> = _filterStatus.asStateFlow()
+
+    private val _filterPriority = MutableStateFlow<GoalPriority?>(null)
+    val filterPriority: StateFlow<GoalPriority?> = _filterPriority.asStateFlow()
+
+    fun setFilterStatus(status: GoalStatusFilter) {
+        _filterStatus.value = status
+    }
+
+    fun setFilterPriority(priority: GoalPriority?) {
+        _filterPriority.value = priority
+    }
+
+    // --- Undo ---
+    private val _pendingUndo = MutableStateFlow<DeletedGoalUndo?>(null)
+    val pendingUndo: StateFlow<DeletedGoalUndo?> = _pendingUndo.asStateFlow()
+
+    fun deleteGoalWithUndo(goal: Goal) = viewModelScope.launch {
+        val movements = repo.deleteWithMovements(goal)
+        _pendingUndo.value = DeletedGoalUndo(goal, movements)
+    }
+
+    fun undoDelete() = viewModelScope.launch {
+        _pendingUndo.value?.let { undo ->
+            repo.restoreGoalWithMovements(undo.goal, undo.movements)
+        }
+        _pendingUndo.value = null
+    }
+
+    fun consumeUndo() {
+        _pendingUndo.value = null
+    }
+
+    // --- Goal Operations ---
+    fun observeGoal(goalId: String): Flow<Goal?> = repo.observeById(goalId)
+
+    fun observeMovements(goalId: String): Flow<List<GoalMovement>> = repo.observeMovements(goalId)
+
+    suspend fun getGoalById(goalId: String): Goal? = repo.getById(goalId)
+
+    fun saveGoal(
+        id: String?,
+        title: String,
+        description: String?,
+        targetAmountCents: Long,
+        currentAmountCents: Long,
+        priority: GoalPriority,
+        status: GoalStatus,
+        targetDateEpochDay: Long?,
+        onDone: () -> Unit
+    ) = viewModelScope.launch {
+        val goal = Goal(
+            id = id ?: UUID.randomUUID().toString(),
+            title = title.trim(),
+            description = description?.trim()?.ifBlank { null },
+            targetAmountCents = targetAmountCents,
+            currentAmountCents = currentAmountCents,
+            priority = priority,
+            status = status,
+            targetDateEpochDay = targetDateEpochDay
+        )
+        repo.upsert(goal)
+        onDone()
+    }
+
+    fun addSavingsMovement(
+        goalId: String,
+        amountCents: Long,
+        description: String?
+    ) = viewModelScope.launch {
+        repo.addMovement(goalId, amountCents, description)
+    }
+
+    fun completeGoalWithExpense(
+        goalId: String,
+        currency: String
+    ) = viewModelScope.launch {
+        repo.completeGoalWithExpense(goalId, currency)
+    }
+
+    // --- Ahorro mensual sugerido (solo si faltan al menos 30 días) ---
+    fun getSuggestedMonthlySavings(goal: Goal): Long? {
+        if (goal.status == GoalStatus.COMPLETADO) return null
+        val targetEpochDay = goal.targetDateEpochDay ?: return null
+
+        val today = LocalDate.now()
+        val targetDate = LocalDate.ofEpochDay(targetEpochDay)
+        val daysRemaining = ChronoUnit.DAYS.between(today, targetDate)
+
+        if (daysRemaining < 30) return null
+
+        val remainingAmount = goal.targetAmountCents - goal.currentAmountCents
+        if (remainingAmount <= 0L) return 0L
+
+        val monthsRemaining = daysRemaining / 30.0
+        return if (monthsRemaining > 0) (remainingAmount / monthsRemaining).toLong() else 0L
     }
 }
 
+// =============================================================
+// PANTALLA: LISTA DE METAS
+// =============================================================
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GoalsScreen(nav: NavController, vm: GoalsViewModel = hiltViewModel()) {
+fun GoalsScreen(
+    nav: NavController,
+    vm: GoalsViewModel = hiltViewModel()
+) {
     val items by vm.goals.collectAsState()
-    val currency by vm.baseCurrency.collectAsState("MXN")
-    var showDialog by remember { mutableStateOf(false) }
+    val currency by vm.baseCurrency.collectAsState()
+    val filterStatus by vm.filterStatus.collectAsState()
+    val filterPriority by vm.filterPriority.collectAsState()
+    val pendingUndo by vm.pendingUndo.collectAsState()
+    var filtersExpanded by rememberSaveable { mutableStateOf(true) }
+    val activeFilterCount =
+        (if (filterStatus == GoalStatusFilter.TODAS) 0 else 1) +
+            (if (filterPriority == null) 0 else 1)
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(pendingUndo) {
+        val pending = pendingUndo ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = "Meta '${pending.goal.title}' eliminada",
+            actionLabel = "Deshacer",
+            duration = SnackbarDuration.Long
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            vm.undoDelete()
+        } else {
+            vm.consumeUndo()
+        }
+    }
+
+    val filteredItems = items.filter { goal ->
+        val matchesStatus = when (filterStatus) {
+            GoalStatusFilter.TODAS -> true
+            GoalStatusFilter.PENDIENTES -> goal.status != GoalStatus.COMPLETADO
+            GoalStatusFilter.COMPLETADAS -> goal.status == GoalStatus.COMPLETADO
+        }
+        val matchesPriority = filterPriority == null || goal.priority == filterPriority
+        matchesStatus && matchesPriority
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Metas de Ahorro") }
+            )
+        },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { showDialog = true },
-                text = { Text(stringResource(R.string.goals_new_action)) },
-                icon = {}
+                onClick = { nav.navigate("goals/create") },
+                icon = { Icon(Icons.Filled.Add, contentDescription = "Nueva meta") },
+                text = { Text("Nueva meta") }
             )
         }
-    ) { p ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(p),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
         ) {
-            items(items, key = { it.id }) { g ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(g.title, style = MaterialTheme.typography.titleMedium)
-                        LinearProgressIndicator(
-                            progress = { g.progressPercent },
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                        )
-                        val percentInt = (g.progressPercent * 100).toInt()
-                        Text(
-                            stringResource(
-                                R.string.goals_progress_format,
-                                percentInt,
-                                money(g.currentAmountCents, currency),
-                                money(g.targetAmountCents, currency)
+            FilterPanelToggle(
+                expanded = filtersExpanded,
+                activeFilterCount = activeFilterCount,
+                onToggle = { filtersExpanded = !filtersExpanded }
+            )
+
+            if (filtersExpanded) {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = filterStatus == GoalStatusFilter.TODAS,
+                        onClick = { vm.setFilterStatus(GoalStatusFilter.TODAS) },
+                        label = { Text("Todas (${items.size})") }
+                    )
+                    FilterChip(
+                        selected = filterStatus == GoalStatusFilter.PENDIENTES,
+                        onClick = {
+                            vm.setFilterStatus(
+                                if (filterStatus == GoalStatusFilter.PENDIENTES) GoalStatusFilter.TODAS
+                                else GoalStatusFilter.PENDIENTES
                             )
+                        },
+                        label = {
+                            val count = items.count { it.status != GoalStatus.COMPLETADO }
+                            Text("Pendientes ($count)")
+                        }
+                    )
+                    FilterChip(
+                        selected = filterStatus == GoalStatusFilter.COMPLETADAS,
+                        onClick = {
+                            vm.setFilterStatus(
+                                if (filterStatus == GoalStatusFilter.COMPLETADAS) GoalStatusFilter.TODAS
+                                else GoalStatusFilter.COMPLETADAS
+                            )
+                        },
+                        label = {
+                            val count = items.count { it.status == GoalStatus.COMPLETADO }
+                            Text("Completadas ($count)")
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = filterPriority == null,
+                        onClick = { vm.setFilterPriority(null) },
+                        label = { Text("Cualquier prioridad") }
+                    )
+                    GoalPriority.entries.forEach { priority ->
+                        FilterChip(
+                            selected = filterPriority == priority,
+                            onClick = {
+                                vm.setFilterPriority(if (filterPriority == priority) null else priority)
+                            },
+                            label = { Text("Prioridad ${priority.label()}") }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // --- Lista de Metas ---
+            if (filteredItems.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Filled.Savings,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(64.dp)
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = if (items.isEmpty()) "No tienes metas creadas aún" else "No hay metas que coincidan con los filtros",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (items.isEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = { nav.navigate("goals/create") }) {
+                                Text("Comenzar una meta")
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(
+                        items = filteredItems,
+                        key = { goal -> goal.id }
+                    ) { goal ->
+                        GoalCard(
+                            goal = goal,
+                            currency = currency,
+                            suggestedSavings = vm.getSuggestedMonthlySavings(goal),
+                            onClick = { nav.navigate("goals/${goal.id}") },
+                            onEdit = { nav.navigate("goals/edit/${goal.id}") },
+                            onDelete = { vm.deleteGoalWithUndo(goal) }
                         )
                     }
                 }
             }
         }
     }
+}
 
-    if (showDialog) {
-        var title by remember { mutableStateOf("") }
-        var amount by remember { mutableStateOf("") }
+@Composable
+private fun GoalCard(
+    goal: Goal,
+    currency: String,
+    suggestedSavings: Long?,
+    onClick: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val isCompleted = goal.status == GoalStatus.COMPLETADO
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isCompleted) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            else MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            // Header: Título + Chips + Menú
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = goal.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!goal.description.isNullOrBlank()) {
+                        Text(
+                            text = goal.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Opciones")
+                    }
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Ver detalle") },
+                            onClick = {
+                                menuOpen = false
+                                onClick()
+                            },
+                            leadingIcon = { Icon(Icons.Filled.Visibility, contentDescription = null) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Editar") },
+                            onClick = {
+                                menuOpen = false
+                                onEdit()
+                            },
+                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Eliminar") },
+                            onClick = {
+                                menuOpen = false
+                                onDelete()
+                            },
+                            leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Badges de prioridad y estado
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = goal.priority.containerColor()
+                ) {
+                    Text(
+                        text = "Prioridad ${goal.priority.label()}",
+                        color = goal.priority.color(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = goal.status.containerColor()
+                ) {
+                    Text(
+                        text = goal.status.label(),
+                        color = goal.status.color(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+
+                if (goal.targetDateEpochDay != null) {
+                    val daysLeft = ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.ofEpochDay(goal.targetDateEpochDay))
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = if (daysLeft >= 0) ExtendedTheme.successContainer
+                        else ExtendedTheme.warningContainer
+                    ) {
+                        Text(
+                            text = if (daysLeft >= 0) "$daysLeft días restantes" else "Venció",
+                            color = if (daysLeft >= 0) ExtendedTheme.onSuccessContainer
+                            else ExtendedTheme.onWarningContainer,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Barra de progreso
+            LinearProgressIndicator(
+                progress = { goal.progressPercent.coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(MaterialTheme.shapes.extraSmall),
+                color = if (isCompleted) ExtendedTheme.success else MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Avance monetario y porcentaje
+            val percentInt = (goal.progressPercent.coerceIn(0f, 1f) * 100).toInt()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${money(goal.currentAmountCents, currency)} de ${money(goal.targetAmountCents, currency)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "$percentInt%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (isCompleted) ExtendedTheme.success else MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            // Ahorro mensual sugerido (si faltan >= 30 días)
+            if (suggestedSavings != null && suggestedSavings > 0L && !isCompleted) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                            MaterialTheme.shapes.small
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.TrendingUp,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Sugerido: ${money(suggestedSavings, currency)} / mes",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+// =============================================================
+// PANTALLA: DETALLE DE META
+// =============================================================
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GoalDetailScreen(
+    nav: NavController,
+    goalId: String,
+    vm: GoalsViewModel = hiltViewModel()
+) {
+    val goalFlow = remember(goalId) { vm.observeGoal(goalId) }
+    val goal by goalFlow.collectAsState(initial = null)
+    val movementsFlow = remember(goalId) { vm.observeMovements(goalId) }
+    val movements by movementsFlow.collectAsState(initial = emptyList())
+    val currency by vm.baseCurrency.collectAsState()
+
+    var showDepositDialog by remember { mutableStateOf(false) }
+    var showWithdrawDialog by remember { mutableStateOf(false) }
+    var showBuyConfirmDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    if (goal == null) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Detalle de Meta") },
+                    navigationIcon = {
+                        IconButton(onClick = { nav.popBackStack() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Regresar")
+                        }
+                    }
+                )
+            }
+        ) { padding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+        }
+        return
+    }
+
+    val currentGoal = goal!!
+    val isCompleted = currentGoal.status == GoalStatus.COMPLETADO
+    val suggestedSavings = vm.getSuggestedMonthlySavings(currentGoal)
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Detalle de Meta") },
+                navigationIcon = {
+                    IconButton(onClick = { nav.popBackStack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Regresar")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { nav.navigate("goals/edit/${currentGoal.id}") }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Editar")
+                    }
+                    IconButton(onClick = { showDeleteConfirmDialog = true }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Eliminar")
+                    }
+                }
+            )
+        }
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // --- Tarjeta Principal con Título y Estado ---
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = currentGoal.title,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (!currentGoal.description.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = currentGoal.description,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = currentGoal.priority.containerColor()
+                        ) {
+                            Text(
+                                text = "Prioridad ${currentGoal.priority.label()}",
+                                color = currentGoal.priority.color(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = currentGoal.status.containerColor()
+                        ) {
+                            Text(
+                                text = currentGoal.status.label(),
+                                color = currentGoal.status.color(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    if (currentGoal.targetDateEpochDay != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val targetDate = LocalDate.ofEpochDay(currentGoal.targetDateEpochDay)
+                        val daysLeft = ChronoUnit.DAYS.between(LocalDate.now(), targetDate)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.CalendarMonth,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Fecha objetivo: ${formatEpochDay(currentGoal.targetDateEpochDay)} (${if (daysLeft >= 0) "$daysLeft días faltantes" else "Venció"})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // --- Progreso y Montos ---
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    val percentInt = (currentGoal.progressPercent.coerceIn(0f, 1f) * 100).toInt()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Progreso de ahorro",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "$percentInt%",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isCompleted) ExtendedTheme.success else MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    LinearProgressIndicator(
+                        progress = { currentGoal.progressPercent.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(12.dp)
+                            .clip(MaterialTheme.shapes.small),
+                        color = if (isCompleted) ExtendedTheme.success else MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text("Ahorrado", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = money(currentGoal.currentAmountCents, currency),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isCompleted) ExtendedTheme.success else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val remaining = maxOf(0L, currentGoal.targetAmountCents - currentGoal.currentAmountCents)
+                            Text("Por ahorrar", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = money(remaining, currency),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Objetivo", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = money(currentGoal.targetAmountCents, currency),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            // --- Ahorro sugerido por mes (solo si faltan al menos 30 días) ---
+            if (suggestedSavings != null && suggestedSavings > 0L && !isCompleted) {
+                val targetDate = LocalDate.ofEpochDay(currentGoal.targetDateEpochDay!!)
+                val daysLeft = ChronoUnit.DAYS.between(LocalDate.now(), targetDate)
+                val monthsApprox = (daysLeft / 30.0).let { "%.1f".format(Locale.US, it) }
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Savings,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                text = "Ahorro sugerido por mes",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "${money(suggestedSavings, currency)} / mes",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Faltan $daysLeft días (~$monthsApprox meses) para alcanzar tu meta.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // --- Acciones de Ahorro: Abonar, Retirar y "Ya la compré" ---
+            if (!isCompleted) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = { showDepositDialog = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Filled.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Abonar")
+                    }
+
+                    OutlinedButton(
+                        onClick = { showWithdrawDialog = true },
+                        modifier = Modifier.weight(1f),
+                        enabled = currentGoal.currentAmountCents > 0L
+                    ) {
+                        Icon(Icons.Filled.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Retirar")
+                    }
+                }
+
+                Button(
+                    onClick = { showBuyConfirmDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ExtendedTheme.success
+                    )
+                ) {
+                    Icon(Icons.Filled.ShoppingCart, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Ya la compré", fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = ExtendedTheme.successContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = ExtendedTheme.success,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "¡Meta completada!",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = ExtendedTheme.onSuccessContainer
+                            )
+                            Text(
+                                text = "Esta meta ha sido alcanzada y registrada como gasto.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ExtendedTheme.success
+                            )
+                        }
+                    }
+                }
+            }
+
+            // --- Tabla de Movimientos de Ahorro ---
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Movimientos de ahorro (${movements.size})",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            if (movements.isEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                ) {
+                    Text(
+                        text = "Aún no hay movimientos de ahorro registrados.\nUsa los botones de arriba para abonar o retirar.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            } else {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(modifier = Modifier.padding(8.dp)) {
+                        // Encabezado de la tabla
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Fecha y concepto",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "Monto",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        HorizontalDivider()
+
+                        movements.forEach { movement ->
+                            val isPositive = movement.amountCents >= 0
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .background(
+                                            if (isPositive) ExtendedTheme.successContainer else MaterialTheme.colorScheme.errorContainer,
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPositive) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
+                                        contentDescription = null,
+                                        tint = if (isPositive) ExtendedTheme.success else MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = movement.description?.takeIf { it.isNotBlank() }
+                                            ?: if (isPositive) "Abono de ahorro" else "Retiro de ahorro",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = formatTimestamp(movement.timestamp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = (if (isPositive) "+" else "-") + money(abs(movement.amountCents), currency),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isPositive) ExtendedTheme.success else MaterialTheme.colorScheme.error
+                                )
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================
+    // DIÁLOGOS
+    // =========================================================
+
+    // Diálogo Abonar
+    if (showDepositDialog) {
+        SavingsMovementDialog(
+            title = "Abonar a la meta",
+            confirmButtonText = "Abonar",
+            currency = currency,
+            onDismiss = { showDepositDialog = false },
+            onConfirm = { amountCents, note ->
+                vm.addSavingsMovement(currentGoal.id, amountCents, note.ifBlank { "Abono a meta" })
+                showDepositDialog = false
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Abono de ${money(amountCents, currency)} registrado")
+                }
+            }
+        )
+    }
+
+    // Diálogo Retirar
+    if (showWithdrawDialog) {
+        SavingsMovementDialog(
+            title = "Retirar de la meta",
+            confirmButtonText = "Retirar",
+            currency = currency,
+            maxAmountCents = currentGoal.currentAmountCents,
+            onDismiss = { showWithdrawDialog = false },
+            onConfirm = { amountCents, note ->
+                vm.addSavingsMovement(currentGoal.id, -amountCents, note.ifBlank { "Retiro de meta" })
+                showWithdrawDialog = false
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Retiro de ${money(amountCents, currency)} registrado")
+                }
+            }
+        )
+    }
+
+    // Diálogo Confirmar "Ya la compré"
+    if (showBuyConfirmDialog) {
+        val expenseAmount = if (currentGoal.targetAmountCents > 0L) currentGoal.targetAmountCents else currentGoal.currentAmountCents
         AlertDialog(
-            onDismissRequest = { showDialog = false },
-            title = { Text(stringResource(R.string.goals_dialog_title)) },
+            onDismissRequest = { showBuyConfirmDialog = false },
+            icon = { Icon(Icons.Filled.ShoppingCart, contentDescription = null, tint = ExtendedTheme.success) },
+            title = { Text("¿Marcar meta como comprada?") },
             text = {
                 Column {
-                    OutlinedTextField(
-                        title,
-                        { title = it },
-                        label = { Text(stringResource(R.string.goals_title_label)) }
-                    )
-                    OutlinedTextField(
-                        amount,
-                        { amount = it },
-                        label = { Text("${stringResource(R.string.goals_target_amount_label)} ($currency)") }
-                    )
+                    Text("Se creará un gasto vinculado por ${money(expenseAmount, currency)} en tu sección de Gastos y la meta quedará marcada como COMPLETADA.")
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val cents = (amount.toDoubleOrNull() ?: 0.0).times(100).toLong()
-                    if (title.isNotBlank() && cents > 0) { vm.add(title, cents); showDialog = false }
-                }) { Text(stringResource(R.string.action_save)) }
+                Button(
+                    onClick = {
+                        vm.completeGoalWithExpense(currentGoal.id, currency)
+                        showBuyConfirmDialog = false
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("¡Gasto registrado y meta completada!")
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ExtendedTheme.success)
+                ) {
+                    Text("Confirmar compra")
+                }
             },
-            dismissButton = { TextButton(onClick = { showDialog = false }) { Text(stringResource(R.string.action_cancel)) } }
+            dismissButton = {
+                TextButton(onClick = { showBuyConfirmDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
         )
+    }
+
+    // Diálogo Confirmar Eliminación
+    if (showDeleteConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            title = { Text("¿Eliminar meta?") },
+            text = { Text("Se eliminará la meta '${currentGoal.title}' y todos sus movimientos de ahorro asociados. Podrás deshacer esta acción.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        vm.deleteGoalWithUndo(currentGoal)
+                        nav.popBackStack()
+                    }
+                ) {
+                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+}
+
+// Compatibilidad previa para llamados que pasan Goal
+@Composable
+fun GoalDetailScreen(
+    nav: NavController,
+    goal: Goal,
+    vm: GoalsViewModel = hiltViewModel()
+) {
+    GoalDetailScreen(nav = nav, goalId = goal.id, vm = vm)
+}
+
+// =============================================================
+// COMPONENTE: DIÁLOGO DE ABONO / RETIRO
+// =============================================================
+
+@Composable
+private fun SavingsMovementDialog(
+    title: String,
+    confirmButtonText: String,
+    currency: String,
+    maxAmountCents: Long? = null,
+    onDismiss: () -> Unit,
+    onConfirm: (amountCents: Long, note: String) -> Unit
+) {
+    var amountText by remember { mutableStateOf("") }
+    var noteText by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = {
+                        amountText = it
+                        errorText = null
+                    },
+                    label = { Text("Monto ($currency)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = errorText != null,
+                    supportingText = errorText?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Botones de monto rápido
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(100L, 200L, 500L, 1000L).forEach { quickAmount ->
+                        OutlinedButton(
+                            onClick = { amountText = quickAmount.toString() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("$$quickAmount", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+
+                if (maxAmountCents != null) {
+                    Text(
+                        text = "Disponible para retirar: ${money(maxAmountCents, currency)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                OutlinedTextField(
+                    value = noteText,
+                    onValueChange = { noteText = it },
+                    label = { Text("Concepto o motivo (opcional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cents = parseMoneyToCents(amountText)
+                    if (cents == null || cents <= 0L) {
+                        errorText = "Ingresa un monto válido mayor a 0"
+                        return@Button
+                    }
+                    if (maxAmountCents != null && cents > maxAmountCents) {
+                        errorText = "El monto excede lo ahorrado actualmente"
+                        return@Button
+                    }
+                    onConfirm(cents, noteText.trim())
+                }
+            ) {
+                Text(confirmButtonText)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    )
+}
+
+// =============================================================
+// PANTALLA: CREAR / EDITAR META
+// =============================================================
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddEditGoalScreen(
+    nav: NavController,
+    goalId: String? = null,
+    vm: GoalsViewModel = hiltViewModel()
+) {
+    val currency by vm.baseCurrency.collectAsState()
+
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var targetAmountText by remember { mutableStateOf("") }
+    var currentAmountText by remember { mutableStateOf("") }
+    var priority by remember { mutableStateOf(GoalPriority.MEDIA) }
+    var status by remember { mutableStateOf(GoalStatus.PENDIENTE) }
+    var hasTargetDate by remember { mutableStateOf(false) }
+    var targetDate by remember { mutableStateOf<LocalDate?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    var titleError by remember { mutableStateOf(false) }
+    var amountError by remember { mutableStateOf(false) }
+    var currentAmountError by remember { mutableStateOf(false) }
+
+    // Cargar datos si es edición
+    LaunchedEffect(goalId) {
+        if (goalId != null) {
+            val existing = vm.getGoalById(goalId)
+            if (existing != null) {
+                title = existing.title
+                description = existing.description ?: ""
+                targetAmountText = centsToInputString(existing.targetAmountCents)
+                currentAmountText = centsToInputString(existing.currentAmountCents)
+                priority = existing.priority
+                status = existing.status
+                if (existing.targetDateEpochDay != null) {
+                    hasTargetDate = true
+                    targetDate = LocalDate.ofEpochDay(existing.targetDateEpochDay)
+                }
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (goalId == null) "Nueva Meta" else "Editar Meta") },
+                navigationIcon = {
+                    IconButton(onClick = { nav.popBackStack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Regresar")
+                    }
+                }
+            )
+        }
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Título
+            OutlinedTextField(
+                value = title,
+                onValueChange = {
+                    title = it
+                    titleError = false
+                },
+                label = { Text("Título de la meta *") },
+                isError = titleError,
+                supportingText = if (titleError) {
+                    { Text("El título es obligatorio", color = MaterialTheme.colorScheme.error) }
+                } else null,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Monto Objetivo
+            OutlinedTextField(
+                value = targetAmountText,
+                onValueChange = {
+                    targetAmountText = it
+                    amountError = false
+                },
+                label = { Text("Monto objetivo * ($currency)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                isError = amountError,
+                supportingText = if (amountError) {
+                    { Text("Ingresa un monto objetivo válido mayor a 0", color = MaterialTheme.colorScheme.error) }
+                } else null,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Monto Actual Inicial / Ahorrado
+            OutlinedTextField(
+                value = currentAmountText,
+                onValueChange = {
+                    currentAmountText = it
+                    currentAmountError = false
+                },
+                label = { Text("Monto ahorrado actual ($currency)") },
+                placeholder = { Text("0") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                isError = currentAmountError,
+                supportingText = if (currentAmountError) {
+                    { Text("Ingresa un monto válido no negativo", color = MaterialTheme.colorScheme.error) }
+                } else null,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Prioridad
+            Column {
+                Text(
+                    text = "Prioridad",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GoalPriority.entries.forEach { p ->
+                        FilterChip(
+                            selected = priority == p,
+                            onClick = { priority = p },
+                            label = { Text(p.label()) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Estado (solo al editar)
+            if (goalId != null) {
+                Column {
+                    Text(
+                        text = "Estado",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GoalStatus.entries.forEach { s ->
+                            FilterChip(
+                                selected = status == s,
+                                onClick = { status = s },
+                                label = { Text(s.label()) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Fecha Objetivo
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Definir fecha objetivo",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Permite calcular el ahorro sugerido por mes",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = hasTargetDate,
+                            onCheckedChange = { checked ->
+                                hasTargetDate = checked
+                                if (checked && targetDate == null) {
+                                    targetDate = LocalDate.now().plusMonths(3)
+                                }
+                            }
+                        )
+                    }
+
+                    if (hasTargetDate) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = { showDatePicker = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.CalendarMonth, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = targetDate?.let { "Fecha: ${it.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}" }
+                                    ?: "Seleccionar fecha"
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Descripción / Notas
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                label = { Text("Descripción o notas (opcional)") },
+                minLines = 3,
+                maxLines = 5,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Botón Guardar
+            Button(
+                onClick = {
+                    val targetCents = parseMoneyToCents(targetAmountText)
+                    val currentCents = if (currentAmountText.isBlank()) 0L else parseMoneyToCents(currentAmountText)
+
+                    var hasError = false
+                    if (title.isBlank()) {
+                        titleError = true
+                        hasError = true
+                    }
+                    if (targetCents == null || targetCents <= 0L) {
+                        amountError = true
+                        hasError = true
+                    }
+                    if (currentCents == null || currentCents < 0L) {
+                        currentAmountError = true
+                        hasError = true
+                    }
+
+                    if (!hasError && targetCents != null && currentCents != null) {
+                        vm.saveGoal(
+                            id = goalId,
+                            title = title,
+                            description = description,
+                            targetAmountCents = targetCents,
+                            currentAmountCents = currentCents,
+                            priority = priority,
+                            status = status,
+                            targetDateEpochDay = if (hasTargetDate) targetDate?.toEpochDay() else null,
+                            onDone = { nav.popBackStack() }
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.action_save))
+            }
+        }
+    }
+
+    // Selector de Fecha
+    if (showDatePicker) {
+        val initialEpochMillis = targetDate?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+            ?: System.currentTimeMillis()
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialEpochMillis)
+
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            targetDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("Aceptar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
     }
 }

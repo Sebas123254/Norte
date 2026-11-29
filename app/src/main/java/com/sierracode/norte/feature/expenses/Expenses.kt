@@ -7,14 +7,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,6 +24,8 @@ import com.sierracode.norte.R
 import com.sierracode.norte.data.local.entity.Expense
 import com.sierracode.norte.data.local.entity.ExpenseCategory
 import com.sierracode.norte.data.local.entity.TransactionType
+import com.sierracode.norte.ui.components.FilterPanelToggle
+import com.sierracode.norte.ui.theme.ExtendedTheme
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -41,6 +42,12 @@ fun ExpensesScreen(
     val totals by vm.totals.collectAsState()
     val baseCurrency by vm.baseCurrency.collectAsState()
     val pendingUndo by vm.pendingUndo.collectAsState()
+    var filtersExpanded by rememberSaveable { mutableStateOf(true) }
+    val activeFilterCount = listOf(
+        monthFilter !is MonthFilter.All,
+        categoryFilter != null,
+        query.isNotBlank()
+    ).count { it }
 
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -63,9 +70,12 @@ fun ExpensesScreen(
             TopAppBar(
                 title = { Text("Gastos") },
                 actions = {
+                    IconButton(onClick = { nav.navigate(com.sierracode.norte.ui.Route.Statistics.route) }) {
+                        Icon(Icons.Filled.BarChart, contentDescription = "Estadísticas")
+                    }
                     Text(
                         text = formatMoney(totals.balance, baseCurrency),
-                        color = if (totals.balance >= 0) Color(0xFF2E7D32) else Color(0xFFC62828),
+                        color = if (totals.balance >= 0) ExtendedTheme.success else MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(end = 16.dp)
                     )
@@ -85,56 +95,65 @@ fun ExpensesScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // --- Búsqueda ---
-            OutlinedTextField(
-                value = query,
-                onValueChange = vm::setQuery,
-                placeholder = { Text("Buscar por texto o monto…") },
-                leadingIcon = { Icon(Icons.Filled.Search, null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { vm.setQuery("") }) {
-                            Icon(Icons.Filled.Close, null)
-                        }
-                    }
-                },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            FilterPanelToggle(
+                expanded = filtersExpanded,
+                activeFilterCount = activeFilterCount,
+                onToggle = { filtersExpanded = !filtersExpanded }
             )
 
-            // --- Filtro mes ---
-            Row(
-                Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(monthFilter is MonthFilter.All, "Todos") { vm.setMonth(MonthFilter.All) }
-                FilterChip(monthFilter is MonthFilter.ThisMonth, "Este mes") { vm.setMonth(MonthFilter.ThisMonth) }
-                FilterChip(monthFilter is MonthFilter.LastMonth, "Mes anterior") { vm.setMonth(MonthFilter.LastMonth) }
-            }
-
-            // --- Filtro categoría ---
-            Row(
-                Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(categoryFilter == null, "Todas") { vm.setCategory(null) }
-                ExpenseCategory.entries.forEach { cat ->
-                    FilterChip(
-                        selected = categoryFilter == cat,
-                        label = cat.label(),
-                        icon = {
-                            Icon(
-                                cat.icon(), contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
+            if (filtersExpanded) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = vm::setQuery,
+                    placeholder = { Text("Buscar por texto o monto…") },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { vm.setQuery("") }) {
+                                Icon(Icons.Filled.Close, null)
+                            }
                         }
-                    ) { vm.setCategory(if (categoryFilter == cat) null else cat) }
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+
+                Row(
+                    Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(monthFilter is MonthFilter.All, "Todos") { vm.setMonth(MonthFilter.All) }
+                    FilterChip(monthFilter is MonthFilter.ThisMonth, "Este mes") {
+                        vm.setMonth(if (monthFilter is MonthFilter.ThisMonth) MonthFilter.All else MonthFilter.ThisMonth)
+                    }
+                    FilterChip(monthFilter is MonthFilter.LastMonth, "Mes anterior") {
+                        vm.setMonth(if (monthFilter is MonthFilter.LastMonth) MonthFilter.All else MonthFilter.LastMonth)
+                    }
+                }
+
+                Row(
+                    Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(categoryFilter == null, "Todas") { vm.setCategory(null) }
+                    ExpenseCategory.entries.forEach { cat ->
+                        FilterChip(
+                            selected = categoryFilter == cat,
+                            label = cat.label(),
+                            icon = {
+                                Icon(
+                                    cat.icon(), contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        ) { vm.setCategory(if (categoryFilter == cat) null else cat) }
+                    }
                 }
             }
 
@@ -195,7 +214,7 @@ private fun TotalsCard(totals: FilterTotals, currency: String) {
                     Text(
                         formatMoney(totals.expenses, currency),
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color(0xFFC62828)
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
                 Column {
@@ -203,7 +222,7 @@ private fun TotalsCard(totals: FilterTotals, currency: String) {
                     Text(
                         formatMoney(totals.incomes, currency),
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color(0xFF2E7D32)
+                        color = ExtendedTheme.success
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
@@ -212,7 +231,7 @@ private fun TotalsCard(totals: FilterTotals, currency: String) {
                         formatMoney(totals.balance, currency),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (totals.balance >= 0) Color(0xFF2E7D32) else Color(0xFFC62828)
+                        color = if (totals.balance >= 0) ExtendedTheme.success else MaterialTheme.colorScheme.error
                     )
                 }
             }
@@ -244,7 +263,7 @@ private fun ExpenseRow(
             Box(
                 Modifier
                     .size(40.dp)
-                    .background(expense.category.color().copy(alpha = 0.15f), RoundedCornerShape(8.dp)),
+                    .background(expense.category.color().copy(alpha = 0.15f), MaterialTheme.shapes.small),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(expense.category.icon(), null, tint = expense.category.color())
@@ -269,7 +288,7 @@ private fun ExpenseRow(
                 (if (isIncome) "+" else "-") + formatMoney(expense.amountCents, currency),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (isIncome) Color(0xFF2E7D32) else Color(0xFFC62828)
+                color = if (isIncome) ExtendedTheme.success else MaterialTheme.colorScheme.error
             )
             Box {
                 IconButton(onClick = { menuOpen = true }) {

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -27,7 +28,10 @@ import com.sierracode.norte.data.local.entity.DebtStatus
 import com.sierracode.norte.data.local.entity.DebtStrategy
 import com.sierracode.norte.data.local.repository.DebtRepository
 import com.sierracode.norte.data.settings.SettingsStore
+import com.sierracode.norte.ui.components.FilterPanelToggle
+import com.sierracode.norte.ui.theme.ExtendedTheme
 import com.sierracode.norte.util.money
+import com.sierracode.norte.util.parseMoneyToCents
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -107,6 +111,7 @@ fun DebtsScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var payingDebt by remember { mutableStateOf<Debt?>(null) }
     var deletingDebt by remember { mutableStateOf<Debt?>(null) }
+    var filtersExpanded by rememberSaveable { mutableStateOf(true) }
 
     Scaffold(
         floatingActionButton = {
@@ -154,26 +159,42 @@ fun DebtsScreen(
                 }
             }
 
-            // Chips de Filtro
             item {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    DebtFilter.entries.forEach { filter ->
-                        FilterChip(
-                            selected = currentFilter == filter,
-                            onClick = { vm.setFilter(filter) },
-                            label = {
-                                Text(
-                                    when (filter) {
-                                        DebtFilter.ACTIVAS -> stringResource(R.string.debts_filter_active)
-                                        DebtFilter.PAGADAS -> stringResource(R.string.debts_filter_paid)
-                                        DebtFilter.TODAS -> stringResource(R.string.debts_filter_all)
+                Column {
+                    FilterPanelToggle(
+                        expanded = filtersExpanded,
+                        activeFilterCount = if (currentFilter == DebtFilter.TODAS) 0 else 1,
+                        onToggle = { filtersExpanded = !filtersExpanded }
+                    )
+                    if (filtersExpanded) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            DebtFilter.entries.forEach { filter ->
+                                FilterChip(
+                                    selected = currentFilter == filter,
+                                    onClick = {
+                                        vm.setFilter(
+                                            if (currentFilter == filter && filter != DebtFilter.TODAS) {
+                                                DebtFilter.TODAS
+                                            } else {
+                                                filter
+                                            }
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            when (filter) {
+                                                DebtFilter.ACTIVAS -> stringResource(R.string.debts_filter_active)
+                                                DebtFilter.PAGADAS -> stringResource(R.string.debts_filter_paid)
+                                                DebtFilter.TODAS -> stringResource(R.string.debts_filter_all)
+                                            }
+                                        )
                                     }
                                 )
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -304,7 +325,7 @@ private fun DebtItemCard(
                 // Badge de Estado
                 Surface(
                     shape = MaterialTheme.shapes.small,
-                    color = if (isPaid) MaterialTheme.colorScheme.secondaryContainer
+                    color = if (isPaid) ExtendedTheme.successContainer
                     else MaterialTheme.colorScheme.errorContainer
                 ) {
                     Text(
@@ -312,7 +333,7 @@ private fun DebtItemCard(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (isPaid) MaterialTheme.colorScheme.onSecondaryContainer
+                        color = if (isPaid) ExtendedTheme.onSuccessContainer
                         else MaterialTheme.colorScheme.onErrorContainer
                     )
                 }
@@ -331,7 +352,7 @@ private fun DebtItemCard(
                         money(debt.amountCents, currency),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (isPaid) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+                        color = if (isPaid) ExtendedTheme.success else MaterialTheme.colorScheme.error
                     )
                 }
 
@@ -483,9 +504,9 @@ private fun AddDebtDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val amount = (amountText.toDoubleOrNull() ?: 0.0).times(100).toLong()
+                    val amount = parseMoneyToCents(amountText) ?: 0L
                     val interest = interestText.toFloatOrNull() ?: 0f
-                    val minPayment = (minPaymentText.toDoubleOrNull() ?: 0.0).times(100).toLong()
+                    val minPayment = parseMoneyToCents(minPaymentText) ?: 0L
 
                     if (creditor.isNotBlank() && amount > 0L) {
                         onConfirm(
@@ -562,7 +583,7 @@ private fun MakePaymentDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val cents = (paymentText.toDoubleOrNull() ?: 0.0).times(100).toLong()
+                    val cents = parseMoneyToCents(paymentText) ?: 0L
                     if (cents > 0L) {
                         onConfirm(cents)
                     }

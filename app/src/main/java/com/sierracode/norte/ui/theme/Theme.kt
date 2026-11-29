@@ -1,22 +1,33 @@
 package com.sierracode.norte.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.unit.dp
+
+private val NorteShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(28.dp)
+)
 
 private val DarkColors = darkColorScheme(
     primary = GraphiteBluePrimaryDark,
     onPrimary = GraphiteBlueOnPrimaryDark,
     primaryContainer = GraphiteBlueContainerDark,
     onPrimaryContainer = GraphiteBlueOnContainerDark,
-    secondary = SuccessGreenDark,
-    onSecondary = SuccessGreenOnDark,
-    secondaryContainer = SuccessGreenContainerDark,
-    onSecondaryContainer = SuccessGreenOnContainerDark,
+    secondary = GraphiteBluePrimaryDark,
+    onSecondary = GraphiteBlueOnPrimaryDark,
+    secondaryContainer = GraphiteBlueContainerDark,
+    onSecondaryContainer = GraphiteBlueOnContainerDark,
     tertiary = WarningAmberDark,
     onTertiary = WarningAmberOnDark,
     tertiaryContainer = WarningAmberContainerDark,
@@ -39,10 +50,10 @@ private val LightColors = lightColorScheme(
     onPrimary = GraphiteBlueOnPrimaryLight,
     primaryContainer = GraphiteBlueContainerLight,
     onPrimaryContainer = GraphiteBlueOnContainerLight,
-    secondary = SuccessGreenLight,
-    onSecondary = SuccessGreenOnLight,
-    secondaryContainer = SuccessGreenContainerLight,
-    onSecondaryContainer = SuccessGreenOnContainerLight,
+    secondary = GraphiteBluePrimaryLight,
+    onSecondary = GraphiteBlueOnPrimaryLight,
+    secondaryContainer = GraphiteBlueContainerLight,
+    onSecondaryContainer = GraphiteBlueOnContainerLight,
     tertiary = WarningAmberLight,
     onTertiary = WarningAmberOnLight,
     tertiaryContainer = WarningAmberContainerLight,
@@ -99,6 +110,7 @@ fun NorteTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
+            shapes = NorteShapes,
             content = content
         )
     }

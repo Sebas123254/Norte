@@ -1,13 +1,18 @@
 package com.sierracode.norte.feature.documents
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -23,6 +28,7 @@ import com.sierracode.norte.data.local.entity.DocumentType
 import com.sierracode.norte.data.local.entity.computedStatus
 import com.sierracode.norte.data.local.repository.DocumentRepository
 import com.sierracode.norte.ui.components.DocumentCard
+import com.sierracode.norte.ui.components.FilterPanelToggle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -43,9 +49,15 @@ class DocumentsViewModel @Inject constructor(
 @Composable
 fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewModel()) {
     val docs by vm.documents.collectAsState()
-    val searchText by remember { mutableStateOf("") }
-    val typeFilter by remember { mutableStateOf<DocumentType?>(null) }
-    val statusFilter by remember { mutableStateOf<DocumentStatus?>(null) }
+    var searchText by rememberSaveable { mutableStateOf("") }
+    var typeFilter by rememberSaveable { mutableStateOf<DocumentType?>(null) }
+    var statusFilter by rememberSaveable { mutableStateOf<DocumentStatus?>(null) }
+    var filtersExpanded by rememberSaveable { mutableStateOf(true) }
+    val activeFilterCount = listOf(
+        searchText.isNotBlank(),
+        typeFilter != null,
+        statusFilter != null
+    ).count { it }
 
     val filtered = docs.filter { d ->
         d.name.contains(searchText, ignoreCase = true) &&
@@ -72,20 +84,111 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
             )
         }
     ) { p ->
-        if (filtered.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(p), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.documents_empty), style = MaterialTheme.typography.bodyLarge)
+        Column(Modifier.fillMaxSize().padding(p)) {
+            FilterPanelToggle(
+                expanded = filtersExpanded,
+                activeFilterCount = activeFilterCount,
+                onToggle = { filtersExpanded = !filtersExpanded }
+            )
+
+            if (filtersExpanded) {
+                OutlinedTextField(
+                    value = searchText,
+                    onValueChange = { searchText = it },
+                    placeholder = { Text("Buscar documentos") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchText.isNotEmpty()) {
+                            IconButton(onClick = { searchText = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Limpiar búsqueda")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = typeFilter == null,
+                        onClick = { typeFilter = null },
+                        label = { Text("Todos los tipos") }
+                    )
+                    DocumentType.entries.forEach { type ->
+                        FilterChip(
+                            selected = typeFilter == type,
+                            onClick = { typeFilter = if (typeFilter == type) null else type },
+                            label = { Text(type.filterLabel()) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = statusFilter == null,
+                        onClick = { statusFilter = null },
+                        label = { Text("Todos los estados") }
+                    )
+                    DocumentStatus.entries.forEach { status ->
+                        FilterChip(
+                            selected = statusFilter == status,
+                            onClick = { statusFilter = if (statusFilter == status) null else status },
+                            label = { Text(status.filterLabel()) }
+                        )
+                    }
+                }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(p),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(filtered, key = { it.id }) { d ->
-                    DocumentCard(doc = d, onClick = { nav.navigate("document/${d.id}") })
+
+            if (filtered.isEmpty()) {
+                Box(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (docs.isEmpty()) stringResource(R.string.documents_empty)
+                        else "No hay documentos que coincidan con los filtros",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filtered, key = { it.id }) { d ->
+                        DocumentCard(doc = d, onClick = { nav.navigate("document/${d.id}") })
+                    }
                 }
             }
         }
     }
+}
+
+private fun DocumentType.filterLabel(): String = when (this) {
+    DocumentType.LICENCIA -> "Licencia"
+    DocumentType.PASAPORTE -> "Pasaporte"
+    DocumentType.SEGURO_MEDICO -> "Seguro médico"
+    DocumentType.COLEGIATURA -> "Colegiatura"
+    DocumentType.TARJETA -> "Tarjeta"
+    DocumentType.CONTRATO -> "Contrato"
+    DocumentType.OTRO -> "Otro"
+}
+
+private fun DocumentStatus.filterLabel(): String = when (this) {
+    DocumentStatus.VIGENTE -> "Vigentes"
+    DocumentStatus.POR_VENCER -> "Por vencer"
+    DocumentStatus.VENCIDO -> "Vencidos"
 }

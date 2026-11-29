@@ -1,6 +1,7 @@
 package com.sierracode.norte.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -22,9 +23,13 @@ import com.sierracode.norte.feature.documents.DocumentDetailScreen
 import com.sierracode.norte.feature.documents.DocumentsListScreen
 import com.sierracode.norte.feature.documents.DocumentFormScreen
 import com.sierracode.norte.feature.documents.ScannerDocumentScreen
+import com.sierracode.norte.feature.expenses.AddEditExpenseScreen
 import com.sierracode.norte.feature.expenses.ExpensesScreen
+import com.sierracode.norte.feature.goals.AddEditGoalScreen
+import com.sierracode.norte.feature.goals.GoalDetailScreen
 import com.sierracode.norte.feature.goals.GoalsScreen
 import com.sierracode.norte.feature.settings.SettingsScreen
+import com.sierracode.norte.feature.statistics.StatisticsScreen
 
 sealed class Route(
     val route: String,
@@ -37,6 +42,7 @@ sealed class Route(
     data object Goals : Route("goals", R.string.nav_goals, Icons.Filled.Flag)
     data object Debts : Route("debts", R.string.nav_debts, Icons.Filled.AccountBalance)
     data object Settings : Route("settings", R.string.nav_settings, Icons.Filled.Settings)
+    data object Statistics : Route("statistics", R.string.nav_statistics, Icons.Filled.BarChart)
 }
 
 private val bottomItems = listOf(
@@ -49,6 +55,12 @@ fun NorteNavHost() {
     val nav = rememberNavController()
     val backstack by nav.currentBackStackEntryAsState()
     val current = backstack?.destination?.route
+    val selectedRoute = when {
+        current == Route.Documents.route || current == "scanner" || current == "document_form" || current?.startsWith("document/") == true -> Route.Documents.route
+        current?.startsWith("expenses/") == true -> Route.Expenses.route
+        current?.startsWith("goals/") == true -> Route.Goals.route
+        else -> current
+    }
 
     Scaffold(
         bottomBar = {
@@ -56,7 +68,7 @@ fun NorteNavHost() {
                 bottomItems.forEach { item ->
                     val labelText = stringResource(item.labelRes)
                     NavigationBarItem(
-                        selected = current == item.route,
+                        selected = selectedRoute == item.route,
                         onClick = {
                             nav.navigate(item.route) {
                                 popUpTo(nav.graph.startDestinationId) { saveState = true }
@@ -74,14 +86,22 @@ fun NorteNavHost() {
         NavHost(
             navController = nav,
             startDestination = Route.Dashboard.route,
-            modifier = Modifier.padding(padding)
+            modifier = Modifier
+                .padding(padding)
+                .consumeWindowInsets(padding)
         ) {
             composable(Route.Dashboard.route) { DashboardScreen(nav) }
             composable(Route.Documents.route) { DocumentsListScreen(nav) }
             composable(Route.Expenses.route) { ExpensesScreen(nav) }
+            composable("expenses/add") { AddEditExpenseScreen(nav) }
+            composable(
+                route = "expenses/edit/{expenseId}",
+                arguments = listOf(navArgument("expenseId") { type = NavType.StringType })
+            ) { AddEditExpenseScreen(nav) }
             composable(Route.Goals.route) { GoalsScreen(nav) }
             composable(Route.Debts.route) { DebtsScreen(nav) }
             composable(Route.Settings.route) { SettingsScreen(nav) }
+            composable(Route.Statistics.route) { StatisticsScreen(nav) }
 
             composable(
                 route = "document/{id}",
@@ -91,6 +111,25 @@ fun NorteNavHost() {
             }
             composable("scanner") { ScannerDocumentScreen(nav) }
             composable("document_form") { DocumentFormScreen(nav) }
+
+            // Metas de ahorro
+            composable(
+                route = "goals/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.StringType })
+            ) { entry ->
+                val goalId = entry.arguments?.getString("id").orEmpty()
+                GoalDetailScreen(nav = nav, goalId = goalId)
+            }
+            composable("goals/create") {
+                AddEditGoalScreen(nav = nav, goalId = null)
+            }
+            composable(
+                route = "goals/edit/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.StringType })
+            ) { entry ->
+                val goalId = entry.arguments?.getString("id").orEmpty()
+                AddEditGoalScreen(nav = nav, goalId = goalId)
+            }
         }
     }
 }
