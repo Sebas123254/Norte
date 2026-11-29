@@ -1,5 +1,7 @@
 package com.sierracode.norte.feature.documents
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,15 +13,19 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.sierracode.norte.R
 import com.sierracode.norte.data.local.entity.Document
@@ -28,19 +34,51 @@ import com.sierracode.norte.data.local.entity.DocumentType
 import com.sierracode.norte.data.local.entity.computedStatus
 import com.sierracode.norte.data.local.repository.DocumentRepository
 import com.sierracode.norte.ui.components.DocumentCard
+import com.sierracode.norte.ui.UiState
+import com.sierracode.norte.ui.asUiState
 import com.sierracode.norte.ui.components.FilterPanelToggle
+import com.sierracode.norte.ui.components.UiStateErrorContent
+import com.sierracode.norte.ui.components.UiStateLoadingCards
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DocumentsViewModel @Inject constructor(
     private val repo: DocumentRepository
 ) : ViewModel() {
-    val documents = repo.observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val refreshVersion = MutableStateFlow(0)
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing = _isRefreshing.asStateFlow()
+
+    val documents = refreshVersion.flatMapLatest {
+        repo.observeAll().asUiState(
+            errorMessage = "No se pudieron cargar los documentos.",
+            isEmpty = { it.isEmpty() },
+            emitLoading = { !_isRefreshing.value }
+        ).onEach { state ->
+            if (state !is UiState.Loading) _isRefreshing.value = false
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
+
+    fun refresh() {
+        _isRefreshing.value = true
+        refreshVersion.update { it + 1 }
+    }
+
+    fun retry() {
+        _isRefreshing.value = false
+        refreshVersion.update { it + 1 }
+    }
 
     fun delete(d: Document) = viewModelScope.launch { repo.delete(d) }
 }
@@ -48,11 +86,13 @@ class DocumentsViewModel @Inject constructor(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewModel()) {
-    val docs by vm.documents.collectAsState()
+    val documentsState by vm.documents.collectAsStateWithLifecycle()
+    val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
+    val docs = (documentsState as? UiState.Loaded<List<Document>>)?.data.orEmpty()
     var searchText by rememberSaveable { mutableStateOf("") }
     var typeFilter by rememberSaveable { mutableStateOf<DocumentType?>(null) }
     var statusFilter by rememberSaveable { mutableStateOf<DocumentStatus?>(null) }
-    var filtersExpanded by rememberSaveable { mutableStateOf(true) }
+    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     val activeFilterCount = listOf(
         searchText.isNotBlank(),
         typeFilter != null,
@@ -66,6 +106,7 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.documents_list_title)) },
@@ -84,7 +125,12 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
             )
         }
     ) { p ->
-        Column(Modifier.fillMaxSize().padding(p)) {
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = vm::refresh,
+            modifier = Modifier.fillMaxSize().padding(p)
+        ) {
+        Column(Modifier.fillMaxSize()) {
             FilterPanelToggle(
                 expanded = filtersExpanded,
                 activeFilterCount = activeFilterCount,
@@ -97,6 +143,7 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
                     onValueChange = { searchText = it },
                     placeholder = { Text("Buscar documentos") },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     trailingIcon = {
                         if (searchText.isNotEmpty()) {
                             IconButton(onClick = { searchText = "" }) {
@@ -151,26 +198,45 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
                 }
             }
 
-            if (filtered.isEmpty()) {
-                Box(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center
+            Crossfade(targetState = documentsState, animationSpec = tween(120), label = "documents-state") { state ->
+            when (state) {
+                UiState.Loading -> UiStateLoadingCards()
+                is UiState.Error -> UiStateErrorContent(state.message, vm::retry)
+                UiState.Empty -> Column(
+                    modifier = Modifier.fillMaxWidth().padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        if (docs.isEmpty()) stringResource(R.string.documents_empty)
-                        else "No hay documentos que coincidan con los filtros",
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(filtered, key = { it.id }) { d ->
-                        DocumentCard(doc = d, onClick = { nav.navigate("document/${d.id}") })
+                    Text(stringResource(R.string.documents_empty), style = MaterialTheme.typography.bodyLarge)
+                    Button(onClick = { nav.navigate("document_form") }) {
+                        Text(stringResource(R.string.dashboard_create_document))
                     }
+                }
+                is UiState.Loaded<*> -> if (filtered.isEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("No hay documentos que coincidan con los filtros", style = MaterialTheme.typography.bodyLarge)
+                        Button(onClick = {
+                            searchText = ""
+                            typeFilter = null
+                            statusFilter = null
+                        }) { Text("Limpiar filtros") }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filtered, key = { it.id }) { d ->
+                            DocumentCard(doc = d, onClick = { nav.navigate("document/${d.id}") })
+                        }
+                    }
+                    }
+                }
                 }
             }
         }

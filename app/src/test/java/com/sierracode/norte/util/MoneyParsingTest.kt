@@ -20,6 +20,14 @@ class MoneyParsingTest {
     }
 
     @Test
+    fun sanitizesDecimalInputToOneSeparatorAndTwoFractionDigits() {
+        assertEquals("12.34", sanitizeDecimalInput("12.345", maxFractionDigits = 2))
+        assertEquals("12,34", sanitizeDecimalInput("12,34.56", maxFractionDigits = 2))
+        assertEquals("0.0525", sanitizeDecimalInput("0.0525"))
+        assertEquals("12.", sanitizeDecimalInput("1a2.3", maxFractionDigits = 0))
+    }
+
+    @Test
     fun rejectsPrecisionAndValuesThatDoNotFitInLong() {
         assertNull(parseMoneyToCents("1.234"))
         assertNull(parseMoneyToCents("999999999999999999999999"))

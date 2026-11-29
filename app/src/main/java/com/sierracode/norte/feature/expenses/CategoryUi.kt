@@ -11,9 +11,8 @@ import com.sierracode.norte.R
 import com.sierracode.norte.data.local.entity.ExpenseCategory
 import com.sierracode.norte.data.local.entity.PaymentMethod
 import com.sierracode.norte.data.local.entity.TransactionType
-import java.text.NumberFormat
-import java.util.Currency
 import java.util.Locale
+import com.sierracode.norte.util.money
 
 fun ExpenseCategory.icon(): ImageVector = when (this) {
     ExpenseCategory.COMIDA                     -> Icons.Filled.Restaurant
@@ -69,9 +68,7 @@ fun TransactionType.label(): String = when (this) {
 }
 
 fun formatMoney(cents: Long, currencyCode: String = "MXN"): String {
-    val fmt = NumberFormat.getCurrencyInstance(Locale.getDefault())
-    runCatching { fmt.currency = Currency.getInstance(currencyCode) }
-    return fmt.format(cents / 100.0)
+    return money(cents, currencyCode)
 }
 
 fun formatMoneyRaw(cents: Long): String = String.format(Locale.US, "%.2f", cents / 100.0)

@@ -1,6 +1,10 @@
 package com.sierracode.norte.feature.goals
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -15,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -22,7 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,17 +40,26 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.sierracode.norte.R
+import com.sierracode.norte.ui.AppHapticEvent
+import com.sierracode.norte.ui.rememberAppHaptics
 import com.sierracode.norte.data.local.entity.Goal
 import com.sierracode.norte.data.local.entity.GoalMovement
 import com.sierracode.norte.data.local.entity.GoalPriority
 import com.sierracode.norte.data.local.entity.GoalStatus
 import com.sierracode.norte.data.local.repository.GoalRepository
 import com.sierracode.norte.data.settings.SettingsStore
+import com.sierracode.norte.ui.UiState
+import com.sierracode.norte.ui.asUiState
 import com.sierracode.norte.ui.components.FilterPanelToggle
+import com.sierracode.norte.ui.components.UiStateErrorContent
+import com.sierracode.norte.ui.components.UiStateLoadingCards
 import com.sierracode.norte.ui.theme.ExtendedTheme
 import com.sierracode.norte.util.money
 import com.sierracode.norte.util.parseMoneyToCents
+import com.sierracode.norte.util.sanitizeDecimalInput
+import com.sierracode.norte.util.withTabularFigures
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -130,6 +148,7 @@ data class DeletedGoalUndo(
     val movements: List<GoalMovement>
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class GoalsViewModel @Inject constructor(
     private val repo: GoalRepository,
@@ -145,13 +164,31 @@ class GoalsViewModel @Inject constructor(
                 initialValue = "MXN"
             )
 
-    val goals: StateFlow<List<Goal>> =
-        repo.observeAll()
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000),
-                initialValue = emptyList()
-            )
+    private val refreshVersion = MutableStateFlow(0)
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    val goals: StateFlow<UiState<List<Goal>>> = refreshVersion
+        .flatMapLatest {
+            repo.observeAll().asUiState(
+                errorMessage = "No se pudieron cargar las metas.",
+                isEmpty = { it.isEmpty() },
+                emitLoading = { !_isRefreshing.value }
+            ).onEach { state ->
+                if (state !is UiState.Loading) _isRefreshing.value = false
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
+
+    fun refresh() {
+        _isRefreshing.value = true
+        refreshVersion.update { it + 1 }
+    }
+
+    fun retry() {
+        _isRefreshing.value = false
+        refreshVersion.update { it + 1 }
+    }
 
     private val _filterStatus = MutableStateFlow(GoalStatusFilter.TODAS)
     val filterStatus: StateFlow<GoalStatusFilter> = _filterStatus.asStateFlow()
@@ -263,23 +300,27 @@ fun GoalsScreen(
     nav: NavController,
     vm: GoalsViewModel = hiltViewModel()
 ) {
-    val items by vm.goals.collectAsState()
+    val goalsState by vm.goals.collectAsState()
+    val isRefreshing by vm.isRefreshing.collectAsState()
+    val items = (goalsState as? UiState.Loaded<List<Goal>>)?.data.orEmpty()
     val currency by vm.baseCurrency.collectAsState()
     val filterStatus by vm.filterStatus.collectAsState()
     val filterPriority by vm.filterPriority.collectAsState()
     val pendingUndo by vm.pendingUndo.collectAsState()
-    var filtersExpanded by rememberSaveable { mutableStateOf(true) }
+    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     val activeFilterCount =
         (if (filterStatus == GoalStatusFilter.TODAS) 0 else 1) +
             (if (filterPriority == null) 0 else 1)
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val undoLabel = stringResource(R.string.action_undo)
+    val undoMessage = pendingUndo?.let { stringResource(R.string.goal_deleted_snackbar, it.goal.title) }
 
     LaunchedEffect(pendingUndo) {
         val pending = pendingUndo ?: return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
-            message = "Meta '${pending.goal.title}' eliminada",
-            actionLabel = "Deshacer",
+            message = undoMessage ?: return@LaunchedEffect,
+            actionLabel = undoLabel,
             duration = SnackbarDuration.Long
         )
         if (result == SnackbarResult.ActionPerformed) {
@@ -300,6 +341,7 @@ fun GoalsScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -314,10 +356,14 @@ fun GoalsScreen(
             )
         }
     ) { paddingValues ->
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = vm::refresh,
+            modifier = Modifier.fillMaxSize().padding(paddingValues)
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
         ) {
             FilterPanelToggle(
                 expanded = filtersExpanded,
@@ -391,53 +437,50 @@ fun GoalsScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             // --- Lista de Metas ---
-            if (filteredItems.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Filled.Savings,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(64.dp)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = if (items.isEmpty()) "No tienes metas creadas aún" else "No hay metas que coincidan con los filtros",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (items.isEmpty()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(onClick = { nav.navigate("goals/create") }) {
-                                Text("Comenzar una meta")
-                            }
-                        }
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
+            Crossfade(targetState = goalsState, animationSpec = tween(120), label = "goals-state") { state ->
+            when (state) {
+                UiState.Loading -> UiStateLoadingCards()
+                is UiState.Error -> UiStateErrorContent(state.message, vm::retry)
+                UiState.Empty -> Column(
+                    modifier = Modifier.fillMaxWidth().padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(
-                        items = filteredItems,
-                        key = { goal -> goal.id }
-                    ) { goal ->
-                        GoalCard(
-                            goal = goal,
-                            currency = currency,
-                            suggestedSavings = vm.getSuggestedMonthlySavings(goal),
-                            onClick = { nav.navigate("goals/${goal.id}") },
-                            onEdit = { nav.navigate("goals/edit/${goal.id}") },
-                            onDelete = { vm.deleteGoalWithUndo(goal) }
-                        )
+                    Icon(Icons.Filled.Savings, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Aún no tienes metas", style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { nav.navigate("goals/create") }) { Text("Crear meta") }
+                }
+                is UiState.Loaded<*> -> if (filteredItems.isEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("No hay metas que coincidan con los filtros", style = MaterialTheme.typography.titleMedium)
+                        Button(onClick = {
+                            vm.setFilterStatus(GoalStatusFilter.TODAS)
+                            vm.setFilterPriority(null)
+                        }) { Text("Limpiar filtros") }
                     }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(items = filteredItems, key = { goal -> goal.id }) { goal ->
+                            GoalCard(
+                                goal = goal,
+                                currency = currency,
+                                suggestedSavings = vm.getSuggestedMonthlySavings(goal),
+                                onClick = { nav.navigate("goals/${goal.id}") },
+                                onEdit = { nav.navigate("goals/edit/${goal.id}") },
+                                onDelete = { vm.deleteGoalWithUndo(goal) }
+                            )
+                        }
+                    }
+                    }
+                }
                 }
             }
         }
@@ -445,6 +488,7 @@ fun GoalsScreen(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun GoalCard(
     goal: Goal,
     currency: String,
@@ -453,13 +497,18 @@ private fun GoalCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
     val isCompleted = goal.status == GoalStatus.COMPLETADO
+    val haptics = rememberAppHaptics()
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { haptics.perform(AppHapticEvent.LongPress) }
+            )
+            .semantics(mergeDescendants = true) {},
         colors = CardDefaults.cardColors(
             containerColor = if (isCompleted) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
             else MaterialTheme.colorScheme.surface
@@ -602,7 +651,7 @@ private fun GoalCard(
             ) {
                 Text(
                     text = "${money(goal.currentAmountCents, currency)} de ${money(goal.targetAmountCents, currency)}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.withTabularFigures(),
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
@@ -635,7 +684,7 @@ private fun GoalCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Sugerido: ${money(suggestedSavings, currency)} / mes",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.withTabularFigures(),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fontWeight = FontWeight.Medium
                     )
@@ -662,15 +711,18 @@ fun GoalDetailScreen(
     val movements by movementsFlow.collectAsState(initial = emptyList())
     val currency by vm.baseCurrency.collectAsState()
 
-    var showDepositDialog by remember { mutableStateOf(false) }
-    var showWithdrawDialog by remember { mutableStateOf(false) }
-    var showBuyConfirmDialog by remember { mutableStateOf(false) }
-    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showDepositDialog by rememberSaveable { mutableStateOf(false) }
+    var showWithdrawDialog by rememberSaveable { mutableStateOf(false) }
+    var showBuyConfirmDialog by rememberSaveable { mutableStateOf(false) }
+    var deletionPending by rememberSaveable { mutableStateOf(false) }
+    var deletedGoalSnapshot by remember { mutableStateOf<Goal?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    val currentGoal = goal ?: deletedGoalSnapshot
+    val undoLabel = stringResource(R.string.action_undo)
 
-    if (goal == null) {
+    if (currentGoal == null) {
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -695,9 +747,31 @@ fun GoalDetailScreen(
         return
     }
 
-    val currentGoal = goal!!
     val isCompleted = currentGoal.status == GoalStatus.COMPLETADO
     val suggestedSavings = vm.getSuggestedMonthlySavings(currentGoal)
+    val undoMessage = stringResource(R.string.goal_deleted_snackbar, currentGoal.title)
+
+    fun deleteGoalWithUndo() {
+        if (deletionPending) return
+        deletionPending = true
+        deletedGoalSnapshot = currentGoal
+        coroutineScope.launch {
+            vm.deleteGoalWithUndo(currentGoal).join()
+            val result = snackbarHostState.showSnackbar(
+                message = undoMessage,
+                actionLabel = undoLabel,
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                vm.undoDelete().join()
+                deletedGoalSnapshot = null
+                deletionPending = false
+            } else {
+                vm.consumeUndo()
+                nav.popBackStack()
+            }
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -710,11 +784,13 @@ fun GoalDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { nav.navigate("goals/edit/${currentGoal.id}") }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Editar")
-                    }
-                    IconButton(onClick = { showDeleteConfirmDialog = true }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Eliminar")
+                    if (!deletionPending) {
+                        IconButton(onClick = { nav.navigate("goals/edit/${currentGoal.id}") }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Editar")
+                        }
+                        IconButton(onClick = ::deleteGoalWithUndo) {
+                            Icon(Icons.Filled.Delete, contentDescription = "Eliminar")
+                        }
                     }
                 }
             )
@@ -860,7 +936,7 @@ fun GoalDetailScreen(
                             Text("Ahorrado", style = MaterialTheme.typography.labelSmall)
                             Text(
                                 text = money(currentGoal.currentAmountCents, currency),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.withTabularFigures(),
                                 fontWeight = FontWeight.Bold,
                                 color = if (isCompleted) ExtendedTheme.success else MaterialTheme.colorScheme.primary
                             )
@@ -870,7 +946,7 @@ fun GoalDetailScreen(
                             Text("Por ahorrar", style = MaterialTheme.typography.labelSmall)
                             Text(
                                 text = money(remaining, currency),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.withTabularFigures(),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -879,7 +955,7 @@ fun GoalDetailScreen(
                             Text("Objetivo", style = MaterialTheme.typography.labelSmall)
                             Text(
                                 text = money(currentGoal.targetAmountCents, currency),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.withTabularFigures(),
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -918,7 +994,7 @@ fun GoalDetailScreen(
                             )
                             Text(
                                 text = "${money(suggestedSavings, currency)} / mes",
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleLarge.withTabularFigures(),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
@@ -1091,7 +1167,7 @@ fun GoalDetailScreen(
                                 }
                                 Text(
                                     text = (if (isPositive) "+" else "-") + money(abs(movement.amountCents), currency),
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleSmall.withTabularFigures(),
                                     fontWeight = FontWeight.Bold,
                                     color = if (isPositive) ExtendedTheme.success else MaterialTheme.colorScheme.error
                                 )
@@ -1152,7 +1228,10 @@ fun GoalDetailScreen(
             title = { Text("¿Marcar meta como comprada?") },
             text = {
                 Column {
-                    Text("Se creará un gasto vinculado por ${money(expenseAmount, currency)} en tu sección de Gastos y la meta quedará marcada como COMPLETADA.")
+                    Text(
+                        "Se creará un gasto vinculado por ${money(expenseAmount, currency)} en tu sección de Gastos y la meta quedará marcada como COMPLETADA.",
+                        style = MaterialTheme.typography.bodyMedium.withTabularFigures()
+                    )
                 }
             },
             confirmButton = {
@@ -1177,30 +1256,6 @@ fun GoalDetailScreen(
         )
     }
 
-    // Diálogo Confirmar Eliminación
-    if (showDeleteConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
-            title = { Text("¿Eliminar meta?") },
-            text = { Text("Se eliminará la meta '${currentGoal.title}' y todos sus movimientos de ahorro asociados. Podrás deshacer esta acción.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirmDialog = false
-                        vm.deleteGoalWithUndo(currentGoal)
-                        nav.popBackStack()
-                    }
-                ) {
-                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
-    }
 }
 
 // Compatibilidad previa para llamados que pasan Goal
@@ -1229,6 +1284,7 @@ private fun SavingsMovementDialog(
     var amountText by remember { mutableStateOf("") }
     var noteText by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
+    val haptics = rememberAppHaptics()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1238,11 +1294,15 @@ private fun SavingsMovementDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = {
-                        amountText = it
+                        amountText = sanitizeDecimalInput(it, 2)
                         errorText = null
                     },
-                    label = { Text("Monto ($currency)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    label = { Text("Monto") },
+                    prefix = { Text(currency) },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next
+                    ),
                     isError = errorText != null,
                     supportingText = errorText?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
                     singleLine = true,
@@ -1260,7 +1320,10 @@ private fun SavingsMovementDialog(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("$$quickAmount", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                money(quickAmount * 100L, currency),
+                                style = MaterialTheme.typography.labelSmall.withTabularFigures()
+                            )
                         }
                     }
                 }
@@ -1268,7 +1331,7 @@ private fun SavingsMovementDialog(
                 if (maxAmountCents != null) {
                     Text(
                         text = "Disponible para retirar: ${money(maxAmountCents, currency)}",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.withTabularFigures(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1277,7 +1340,12 @@ private fun SavingsMovementDialog(
                     value = noteText,
                     onValueChange = { noteText = it },
                     label = { Text("Concepto o motivo (opcional)") },
-                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Done
+                    ),
+                    minLines = 2,
+                    maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -1288,12 +1356,15 @@ private fun SavingsMovementDialog(
                     val cents = parseMoneyToCents(amountText)
                     if (cents == null || cents <= 0L) {
                         errorText = "Ingresa un monto válido mayor a 0"
+                        haptics.perform(AppHapticEvent.Reject)
                         return@Button
                     }
                     if (maxAmountCents != null && cents > maxAmountCents) {
                         errorText = "El monto excede lo ahorrado actualmente"
+                        haptics.perform(AppHapticEvent.Reject)
                         return@Button
                     }
+                    haptics.perform(AppHapticEvent.Confirm)
                     onConfirm(cents, noteText.trim())
                 }
             ) {
@@ -1320,6 +1391,7 @@ fun AddEditGoalScreen(
     vm: GoalsViewModel = hiltViewModel()
 ) {
     val currency by vm.baseCurrency.collectAsState()
+    val haptics = rememberAppHaptics()
 
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -1329,7 +1401,7 @@ fun AddEditGoalScreen(
     var status by remember { mutableStateOf(GoalStatus.PENDIENTE) }
     var hasTargetDate by remember { mutableStateOf(false) }
     var targetDate by remember { mutableStateOf<LocalDate?>(null) }
-    var showDatePicker by remember { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
 
     var titleError by remember { mutableStateOf(false) }
     var amountError by remember { mutableStateOf(false) }
@@ -1357,7 +1429,7 @@ fun AddEditGoalScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (goalId == null) "Nueva Meta" else "Editar Meta") },
+                title = { Text(if (goalId == null) "Nueva meta" else "Editar meta") },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Regresar")
@@ -1370,102 +1442,164 @@ fun AddEditGoalScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Título
-            OutlinedTextField(
-                value = title,
-                onValueChange = {
-                    title = it
-                    titleError = false
-                },
-                label = { Text("Título de la meta *") },
-                isError = titleError,
-                supportingText = if (titleError) {
-                    { Text("El título es obligatorio", color = MaterialTheme.colorScheme.error) }
-                } else null,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Monto Objetivo
-            OutlinedTextField(
-                value = targetAmountText,
-                onValueChange = {
-                    targetAmountText = it
-                    amountError = false
-                },
-                label = { Text("Monto objetivo * ($currency)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                isError = amountError,
-                supportingText = if (amountError) {
-                    { Text("Ingresa un monto objetivo válido mayor a 0", color = MaterialTheme.colorScheme.error) }
-                } else null,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Monto Actual Inicial / Ahorrado
-            OutlinedTextField(
-                value = currentAmountText,
-                onValueChange = {
-                    currentAmountText = it
-                    currentAmountError = false
-                },
-                label = { Text("Monto ahorrado actual ($currency)") },
-                placeholder = { Text("0") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                isError = currentAmountError,
-                supportingText = if (currentAmountError) {
-                    { Text("Ingresa un monto válido no negativo", color = MaterialTheme.colorScheme.error) }
-                } else null,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Prioridad
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Prioridad",
-                    style = MaterialTheme.typography.labelMedium,
+                    if (goalId == null) "Dale forma a tu próxima meta" else "Ajusta tu meta",
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    "Define qué quieres lograr y cuánto necesitas para conseguirlo.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "Tu objetivo",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = {
+                            title = it
+                            titleError = false
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next
+                        ),
+                        label = { Text("¿Qué quieres lograr? *") },
+                        placeholder = { Text("Ej. Viaje, laptop, fondo de emergencia") },
+                        isError = titleError,
+                        supportingText = if (titleError) {
+                            { Text("El título es obligatorio", color = MaterialTheme.colorScheme.error) }
+                        } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = targetAmountText,
+                        onValueChange = {
+                            targetAmountText = sanitizeDecimalInput(it, 2)
+                            amountError = false
+                        },
+                        label = { Text("Monto objetivo *") },
+                        prefix = { Text(currency) },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = ImeAction.Next
+                        ),
+                        textStyle = MaterialTheme.typography.headlineSmall,
+                        isError = amountError,
+                        supportingText = {
+                            Text(
+                                if (amountError) {
+                                    "Ingresa un monto objetivo válido mayor a 0"
+                                } else {
+                                    "El total que quieres alcanzar."
+                                }
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Ahorro inicial",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    OutlinedTextField(
+                        value = currentAmountText,
+                        onValueChange = {
+                            currentAmountText = sanitizeDecimalInput(it, 2)
+                            currentAmountError = false
+                        },
+                        label = { Text("¿Cuánto has ahorrado?") },
+                        placeholder = { Text("0") },
+                        prefix = { Text(currency) },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = ImeAction.Next
+                        ),
+                        isError = currentAmountError,
+                        supportingText = {
+                            Text(
+                                if (currentAmountError) {
+                                    "Ingresa un monto válido no negativo"
+                                } else {
+                                    "Déjalo en 0 si todavía no has empezado."
+                                }
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Personaliza tu meta",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text("Prioridad", style = MaterialTheme.typography.labelMedium)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    GoalPriority.entries.forEach { p ->
+                    GoalPriority.entries.forEach { selectedPriority ->
                         FilterChip(
-                            selected = priority == p,
-                            onClick = { priority = p },
-                            label = { Text(p.label()) },
+                            selected = priority == selectedPriority,
+                            onClick = { priority = selectedPriority },
+                            label = { Text(selectedPriority.label()) },
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
-            }
 
-            // Estado (solo al editar)
-            if (goalId != null) {
-                Column {
-                    Text(
-                        text = "Estado",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
+                if (goalId != null) {
+                    Text("Estado", style = MaterialTheme.typography.labelMedium)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        GoalStatus.entries.forEach { s ->
+                        GoalStatus.entries.forEach { selectedStatus ->
                             FilterChip(
-                                selected = status == s,
-                                onClick = { status = s },
-                                label = { Text(s.label()) },
+                                selected = status == selectedStatus,
+                                onClick = { status = selectedStatus },
+                                label = { Text(selectedStatus.label()) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -1473,27 +1607,25 @@ fun AddEditGoalScreen(
                 }
             }
 
-            // Fecha Objetivo
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                 )
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Fecha objetivo", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "Definir fecha objetivo",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "Permite calcular el ahorro sugerido por mes",
+                                "Calcula cuánto ahorrar cada mes.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1510,7 +1642,6 @@ fun AddEditGoalScreen(
                     }
 
                     if (hasTargetDate) {
-                        Spacer(modifier = Modifier.height(12.dp))
                         OutlinedButton(
                             onClick = { showDatePicker = true },
                             modifier = Modifier.fillMaxWidth()
@@ -1518,27 +1649,45 @@ fun AddEditGoalScreen(
                             Icon(Icons.Filled.CalendarMonth, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = targetDate?.let { "Fecha: ${it.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}" }
-                                    ?: "Seleccionar fecha"
+                                targetDate?.let {
+                                    "${it.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.getDefault()))}"
+                                } ?: "Seleccionar fecha"
                             )
                         }
                     }
                 }
             }
 
-            // Descripción / Notas
-            OutlinedTextField(
-                value = description,
-                onValueChange = { description = it },
-                label = { Text("Descripción o notas (opcional)") },
-                minLines = 3,
-                maxLines = 5,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Un detalle que te motive (opcional)",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = { Text("Descripción o notas") },
+                        placeholder = { Text("¿Por qué es importante para ti?") },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Done
+                        ),
+                        minLines = 3,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Botón Guardar
             Button(
                 onClick = {
                     val targetCents = parseMoneyToCents(targetAmountText)
@@ -1568,13 +1717,20 @@ fun AddEditGoalScreen(
                             priority = priority,
                             status = status,
                             targetDateEpochDay = if (hasTargetDate) targetDate?.toEpochDay() else null,
-                            onDone = { nav.popBackStack() }
+                            onDone = {
+                                haptics.perform(AppHapticEvent.Confirm)
+                                nav.popBackStack()
+                            }
                         )
+                    } else {
+                        haptics.perform(AppHapticEvent.Reject)
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(stringResource(R.string.action_save))
+                Icon(Icons.Filled.Check, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(if (goalId == null) "Crear meta" else "Guardar cambios")
             }
         }
     }

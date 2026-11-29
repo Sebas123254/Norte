@@ -72,6 +72,7 @@ fun NorteNavHost(
         current == Route.Documents.route || current == "scanner" || current == "document_form" || current?.startsWith("document/") == true -> Route.Documents.route
         current?.startsWith("expenses/") == true -> Route.Expenses.route
         current?.startsWith("goals/") == true -> Route.Goals.route
+        current == "debts/add" -> Route.Debts.route
         else -> current
     }
 
@@ -108,11 +109,16 @@ fun NorteNavHost(
             composable(Route.Expenses.route) { ExpensesScreen(nav) }
             composable("expenses/add") { AddEditExpenseScreen(nav) }
             composable(
+                route = "expenses/add/{type}",
+                arguments = listOf(navArgument("type") { type = NavType.StringType })
+            ) { AddEditExpenseScreen(nav) }
+            composable(
                 route = "expenses/edit/{expenseId}",
                 arguments = listOf(navArgument("expenseId") { type = NavType.StringType })
             ) { AddEditExpenseScreen(nav) }
             composable(Route.Goals.route) { GoalsScreen(nav) }
             composable(Route.Debts.route) { DebtsScreen(nav) }
+            composable("debts/add") { DebtsScreen(nav, openAddDialog = true) }
             composable(Route.Settings.route) { SettingsScreen(nav) }
             composable(Route.Statistics.route) { StatisticsScreen(nav) }
 

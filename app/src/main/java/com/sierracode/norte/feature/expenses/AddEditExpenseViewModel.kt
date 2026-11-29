@@ -10,6 +10,7 @@ import com.sierracode.norte.data.local.entity.*
 import com.sierracode.norte.data.local.repository.ExpenseRepository
 import com.sierracode.norte.data.settings.SettingsStore
 import com.sierracode.norte.util.parseMoneyToCents
+import com.sierracode.norte.util.sanitizeDecimalInput
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
@@ -31,7 +32,11 @@ class AddEditExpenseViewModel @Inject constructor(
 
     // ---- Form state (públicos para leer, solo se mutan desde los on*) ----
     var amountText by mutableStateOf(""); private set
-    var type by mutableStateOf(TransactionType.GASTO); private set
+    var type by mutableStateOf(
+        savedStateHandle.get<String>("type")
+            ?.let { requestedType -> TransactionType.entries.firstOrNull { it.name == requestedType } }
+            ?: TransactionType.GASTO
+    ); private set
     var category by mutableStateOf(ExpenseCategory.COMIDA); private set
     var customCategoryName by mutableStateOf(""); private set
     var date by mutableStateOf(LocalDate.now()); private set
@@ -63,6 +68,9 @@ class AddEditExpenseViewModel @Inject constructor(
                     paymentMethod = e.paymentMethod
                     notes = e.notes.orEmpty()
                     photoUri = e.photoUri
+                    showAdvanced = !e.merchant.isNullOrBlank() ||
+                        !e.notes.isNullOrBlank() ||
+                        e.paymentMethod != PaymentMethod.EFECTIVO
                 }
             }
         }
@@ -70,8 +78,8 @@ class AddEditExpenseViewModel @Inject constructor(
 
     // ---- Setters públicos (renombrados para no chocar con los setters JVM) ----
     fun onAmountChange(raw: String) {
-        val cleaned = raw.filter { it.isDigit() || it == '.' || it == ',' }
-        if (cleaned.count { it == '.' || it == ',' } <= 1) { amountText = cleaned; error = null }
+        amountText = sanitizeDecimalInput(raw, maxFractionDigits = 2)
+        error = null
     }
 
     fun onTypeChange(t: TransactionType) { type = t }

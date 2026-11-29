@@ -1,21 +1,32 @@
 package com.sierracode.norte.feature.debts
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -23,49 +34,172 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.sierracode.norte.R
+import com.sierracode.norte.ui.AppHapticEvent
+import com.sierracode.norte.ui.rememberAppHaptics
 import com.sierracode.norte.data.local.entity.Debt
 import com.sierracode.norte.data.local.entity.DebtStatus
 import com.sierracode.norte.data.local.entity.DebtStrategy
 import com.sierracode.norte.data.local.repository.DebtRepository
+import com.sierracode.norte.data.settings.PaymentStrategy
 import com.sierracode.norte.data.settings.SettingsStore
+import com.sierracode.norte.ui.UiState
+import com.sierracode.norte.ui.asUiState
 import com.sierracode.norte.ui.components.FilterPanelToggle
+import com.sierracode.norte.ui.components.InfoTooltip
+import com.sierracode.norte.ui.components.UiStateErrorContent
+import com.sierracode.norte.ui.components.UiStateLoadingCards
 import com.sierracode.norte.ui.theme.ExtendedTheme
 import com.sierracode.norte.util.money
 import com.sierracode.norte.util.parseMoneyToCents
+import com.sierracode.norte.util.sanitizeDecimalInput
+import com.sierracode.norte.util.withTabularFigures
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.math.BigDecimal
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class DebtFilter { ACTIVAS, TODAS, PAGADAS }
 
+sealed interface DebtsUiState {
+    data object Loading : DebtsUiState
+    data object EmptyNoDebts : DebtsUiState
+    data class EmptyFiltered(val activeFilters: Int) : DebtsUiState
+    data class Loaded(val debts: List<Debt>) : DebtsUiState
+    data class Error(val message: String) : DebtsUiState
+}
+
+data class DebtPlanConfig(val monthlyDebtBudgetCents: Long = 0L)
+
+internal fun List<Debt>.toDebtsUiState(filter: DebtFilter, strategy: DebtStrategy): DebtsUiState {
+    if (isEmpty()) return DebtsUiState.EmptyNoDebts
+
+    val filtered = when (filter) {
+        DebtFilter.ACTIVAS -> filter { it.status == DebtStatus.ACTIVA }
+        DebtFilter.PAGADAS -> filter { it.status == DebtStatus.PAGADA }
+        DebtFilter.TODAS -> this
+    }
+    if (filtered.isEmpty()) {
+        return DebtsUiState.EmptyFiltered(activeFilters = if (filter == DebtFilter.TODAS) 0 else 1)
+    }
+    return DebtsUiState.Loaded(prioritizeDebts(filtered, strategy))
+}
+
+private fun PaymentStrategy.toDebtStrategy(): DebtStrategy = when (this) {
+    PaymentStrategy.SNOWBALL -> DebtStrategy.SNOWBALL
+    PaymentStrategy.AVALANCHE -> DebtStrategy.AVALANCHE
+}
+
+private fun DebtStrategy.toPaymentStrategy(): PaymentStrategy = when (this) {
+    DebtStrategy.SNOWBALL -> PaymentStrategy.SNOWBALL
+    DebtStrategy.AVALANCHE -> PaymentStrategy.AVALANCHE
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DebtsViewModel @Inject constructor(
     private val repo: DebtRepository,
-    settingsStore: SettingsStore
+    private val settingsStore: SettingsStore
 ) : ViewModel() {
 
     val baseCurrency = settingsStore.settings.map { it.baseCurrency }
 
     val selectedFilter = MutableStateFlow(DebtFilter.ACTIVAS)
 
-    val totalActive = repo.observeTotalActive()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+    private val refreshVersion = MutableStateFlow(0)
+    private val _refreshingDebts = MutableStateFlow(false)
+    private val _refreshingTotal = MutableStateFlow(false)
+    val isRefreshing = combine(_refreshingDebts, _refreshingTotal) { debts, total ->
+        debts || total
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    val debts = combine(repo.observeAll(), selectedFilter) { list, filter ->
-        when (filter) {
-            DebtFilter.ACTIVAS -> list.filter { it.status == DebtStatus.ACTIVA }
-            DebtFilter.PAGADAS -> list.filter { it.status == DebtStatus.PAGADA }
-            DebtFilter.TODAS -> list
+    val totalActive = refreshVersion.flatMapLatest {
+        repo.observeTotalActive()
+            .map { it ?: 0L }
+            .asUiState(
+                errorMessage = "No se pudo cargar el total de deudas.",
+                emitLoading = { !_refreshingTotal.value }
+            )
+            .onEach { state ->
+                if (state !is UiState.Loading) _refreshingTotal.value = false
+            }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
+
+    val selectedStrategy = combine(
+        settingsStore.settings.map { it.paymentStrategy to it.debtStrategy },
+        repo.observeAll()
+    ) { (paymentStrategy, legacyStrategy), allDebts ->
+        paymentStrategy ?: legacyStrategy?.toPaymentStrategy() ?: inferLegacyDebtStrategy(allDebts).toPaymentStrategy()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PaymentStrategy.SNOWBALL)
+
+    val debtPlanConfig: StateFlow<DebtPlanConfig> = settingsStore.settings
+        .map { DebtPlanConfig(it.monthlyDebtBudgetCents) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DebtPlanConfig())
+
+    internal val paymentPlan: StateFlow<UiState<DebtPaymentPlan>> = combine(
+        repo.observeAll(), selectedStrategy, debtPlanConfig
+    ) { allDebts, strategy, config ->
+        calculateDebtPayments(allDebts, strategy.toDebtStrategy(), config.monthlyDebtBudgetCents)
+    }.asUiState(
+        errorMessage = "No se pudo calcular el plan de pago.",
+        isEmpty = { false }
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
+
+    val debts = refreshVersion.flatMapLatest {
+        combine(repo.observeAll(), selectedFilter, selectedStrategy) { allDebts, filter, strategy ->
+            allDebts.toDebtsUiState(filter, strategy.toDebtStrategy())
+        }.onStart {
+            if (!_refreshingDebts.value) emit(DebtsUiState.Loading)
+        }.catch { cause ->
+            if (cause is CancellationException) throw cause
+            emit(DebtsUiState.Error("No se pudieron cargar las deudas."))
+        }.onEach { state ->
+            if (state !is DebtsUiState.Loading) _refreshingDebts.value = false
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DebtsUiState.Loading)
+
+    private val _pendingUndo = MutableStateFlow<Debt?>(null)
+    val pendingUndo = _pendingUndo.asStateFlow()
+
+    fun refresh() {
+        _refreshingDebts.value = true
+        _refreshingTotal.value = true
+        refreshVersion.update { it + 1 }
+    }
+
+    fun retry() {
+        _refreshingDebts.value = false
+        _refreshingTotal.value = false
+        refreshVersion.update { it + 1 }
+    }
 
     fun setFilter(filter: DebtFilter) {
         selectedFilter.value = filter
+    }
+
+    fun clearFilters() {
+        selectedFilter.value = DebtFilter.TODAS
+    }
+
+    fun setStrategy(strategy: PaymentStrategy) = viewModelScope.launch {
+        settingsStore.setPaymentStrategy(strategy)
+    }
+
+    fun saveDebtPlanConfig(monthlyDebtBudgetCents: Long) = viewModelScope.launch {
+        settingsStore.setMonthlyDebtBudget(monthlyDebtBudgetCents)
     }
 
     fun addDebt(
@@ -73,8 +207,7 @@ class DebtsViewModel @Inject constructor(
         description: String,
         amountCents: Long,
         interestRatePercent: Float,
-        minimumPaymentCents: Long,
-        strategy: DebtStrategy
+        minimumPaymentCents: Long
     ) = viewModelScope.launch {
         repo.upsert(
             Debt(
@@ -83,7 +216,7 @@ class DebtsViewModel @Inject constructor(
                 amountCents = amountCents,
                 interestRatePercent = interestRatePercent,
                 minimumPaymentCents = minimumPaymentCents,
-                strategy = strategy,
+                strategy = selectedStrategy.value.toDebtStrategy(),
                 status = DebtStatus.ACTIVA
             )
         )
@@ -93,150 +226,260 @@ class DebtsViewModel @Inject constructor(
         repo.makePayment(debt, paymentCents)
     }
 
-    fun delete(debt: Debt) = viewModelScope.launch {
+    fun deleteWithUndo(debt: Debt) = viewModelScope.launch {
         repo.delete(debt)
+        _pendingUndo.value = debt
+    }
+
+    fun undoDelete() = viewModelScope.launch {
+        _pendingUndo.value?.let { repo.upsert(it) }
+        _pendingUndo.value = null
+    }
+
+    fun consumeUndo() {
+        _pendingUndo.value = null
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DebtsScreen(
     nav: NavController,
+    openAddDialog: Boolean = false,
     vm: DebtsViewModel = hiltViewModel()
 ) {
-    val items by vm.debts.collectAsState()
-    val totalActiveCents by vm.totalActive.collectAsState()
+    val debtsState by vm.debts.collectAsState()
+    val isRefreshing by vm.isRefreshing.collectAsState()
+    val pendingUndo by vm.pendingUndo.collectAsState()
+    val totalActiveState by vm.totalActive.collectAsState()
+    val totalActiveCents = (totalActiveState as? UiState.Loaded<Long>)?.data
+    val debtPlanConfig by vm.debtPlanConfig.collectAsState()
+    val paymentPlanState by vm.paymentPlan.collectAsState()
+    val paymentPlan = (paymentPlanState as? UiState.Loaded<DebtPaymentPlan>)?.data
+    val hasDebtPlanConfig = debtPlanConfig.monthlyDebtBudgetCents > 0L
+    val recommendedPayments = if (hasDebtPlanConfig && paymentPlan?.isUnderfunded == false) {
+        paymentPlan.paymentsCentsByDebtId
+    } else {
+        emptyMap()
+    }
     val currentFilter by vm.selectedFilter.collectAsState()
+    val currentStrategy by vm.selectedStrategy.collectAsState()
     val currency by vm.baseCurrency.collectAsState("MXN")
 
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddDialog by rememberSaveable { mutableStateOf(openAddDialog) }
+    var showPlanConfigDialog by rememberSaveable { mutableStateOf(false) }
     var payingDebt by remember { mutableStateOf<Debt?>(null) }
-    var deletingDebt by remember { mutableStateOf<Debt?>(null) }
-    var filtersExpanded by rememberSaveable { mutableStateOf(true) }
+    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val undoLabel = stringResource(R.string.action_undo)
+    val newDebtLabel = stringResource(R.string.debts_new)
+    val undoMessage = pendingUndo?.let { stringResource(R.string.debt_deleted_snackbar, it.creditorName) }
+
+    LaunchedEffect(pendingUndo) {
+        val debt = pendingUndo ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = undoMessage ?: return@LaunchedEffect,
+            actionLabel = undoLabel,
+            duration = SnackbarDuration.Long
+        )
+        if (result == SnackbarResult.ActionPerformed) vm.undoDelete() else vm.consumeUndo()
+    }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { showAddDialog = true },
+                modifier = Modifier.semantics { contentDescription = newDebtLabel },
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text(stringResource(R.string.debts_new_action)) }
+                text = { Text(newDebtLabel) }
             )
         }
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = vm::refresh,
+            modifier = Modifier.fillMaxSize().padding(padding)
         ) {
-            // Tarjeta de Resumen
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+            Crossfade(targetState = debtsState, animationSpec = tween(120), label = "debts-state") { state ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(
-                            stringResource(R.string.debts_total_active_title),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            money(totalActiveCents ?: 0L, currency),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            stringResource(R.string.debts_summary_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        )
-                    }
-                }
-            }
-
-            item {
-                Column {
-                    FilterPanelToggle(
-                        expanded = filtersExpanded,
-                        activeFilterCount = if (currentFilter == DebtFilter.TODAS) 0 else 1,
-                        onToggle = { filtersExpanded = !filtersExpanded }
-                    )
-                    if (filtersExpanded) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            DebtFilter.entries.forEach { filter ->
-                                FilterChip(
-                                    selected = currentFilter == filter,
-                                    onClick = {
-                                        vm.setFilter(
-                                            if (currentFilter == filter && filter != DebtFilter.TODAS) {
-                                                DebtFilter.TODAS
-                                            } else {
-                                                filter
-                                            }
-                                        )
-                                    },
-                                    label = {
+                    if (state is DebtsUiState.Loaded || state is DebtsUiState.EmptyFiltered) {
+                        item {
+                            val hasOutstandingDebt = (totalActiveCents ?: 0L) > 0L
+                            val containerColor = if (hasOutstandingDebt) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
+                            val contentColor = if (hasOutstandingDebt) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = containerColor),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            when (filter) {
-                                                DebtFilter.ACTIVAS -> stringResource(R.string.debts_filter_active)
-                                                DebtFilter.PAGADAS -> stringResource(R.string.debts_filter_paid)
-                                                DebtFilter.TODAS -> stringResource(R.string.debts_filter_all)
-                                            }
+                                            stringResource(R.string.debts_total_label),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = contentColor
+                                        )
+                                        InfoTooltip(
+                                            text = stringResource(R.string.tooltip_total_debt),
+                                            rich = false
                                         )
                                     }
+                                    totalActiveCents?.let { cents ->
+                                        Text(
+                                            money(cents, currency),
+                                            style = MaterialTheme.typography.headlineMedium.withTabularFigures(),
+                                            fontWeight = FontWeight.Bold,
+                                            color = contentColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            DebtStrategyCard(
+                                strategy = currentStrategy,
+                                monthlyDebtBudgetCents = debtPlanConfig.monthlyDebtBudgetCents,
+                                currency = currency,
+                                paymentPlan = paymentPlan,
+                                paymentPlanError = if (paymentPlanState is UiState.Error) {
+                                    stringResource(R.string.debts_plan_calculation_error)
+                                } else null,
+                                onStrategySelected = vm::setStrategy,
+                                onConfigurePlan = { showPlanConfigDialog = true }
+                            )
+                        }
+
+                        item {
+                            Column {
+                                FilterPanelToggle(
+                                    expanded = filtersExpanded,
+                                    activeFilterCount = (state as? DebtsUiState.EmptyFiltered)?.activeFilters
+                                        ?: if (currentFilter == DebtFilter.TODAS) 0 else 1,
+                                    onToggle = { filtersExpanded = !filtersExpanded }
                                 )
+                                if (filtersExpanded) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        DebtFilter.entries.forEach { filter ->
+                                            FilterChip(
+                                                selected = currentFilter == filter,
+                                                onClick = {
+                                                    vm.setFilter(
+                                                        if (currentFilter == filter && filter != DebtFilter.TODAS) {
+                                                            DebtFilter.TODAS
+                                                        } else {
+                                                            filter
+                                                        }
+                                                    )
+                                                },
+                                                label = {
+                                                    Text(
+                                                        when (filter) {
+                                                            DebtFilter.ACTIVAS -> stringResource(R.string.debts_filter_active)
+                                                            DebtFilter.PAGADAS -> stringResource(R.string.debts_filter_paid)
+                                                            DebtFilter.TODAS -> stringResource(R.string.debts_filter_all)
+                                                        }
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            }
 
-            // Estado Vacío
-            if (items.isEmpty()) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 40.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Filled.CheckCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(56.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                if (currentFilter == DebtFilter.PAGADAS) stringResource(R.string.debts_empty_paid)
-                                else stringResource(R.string.debts_empty_section),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                stringResource(R.string.debts_empty_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                    when (state) {
+                        DebtsUiState.Loading -> item { UiStateLoadingCards(count = 2) }
+                        DebtsUiState.EmptyNoDebts -> item {
+                            Box(
+                                modifier = Modifier.fillParentMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.CheckCircle,
+                                        contentDescription = null,
+                                        tint = ExtendedTheme.success,
+                                        modifier = Modifier.size(64.dp)
+                                    )
+                                    Text(
+                                        stringResource(R.string.debts_empty_no_debts_title),
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        stringResource(R.string.debts_empty_no_debts_body),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        is DebtsUiState.EmptyFiltered -> item {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.FilterAltOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                Text(
+                                    stringResource(R.string.debts_empty_filtered_title),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    stringResource(R.string.debts_empty_filtered_body),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedButton(onClick = {
+                                    vm.clearFilters()
+                                    filtersExpanded = false
+                                }) {
+                                    Text(stringResource(R.string.debts_clear_filters))
+                                }
+                            }
+                        }
+                        is DebtsUiState.Loaded -> itemsIndexed(state.debts, key = { _, debt -> debt.id }) { index, debt ->
+                            DebtItemCard(
+                                debt = debt,
+                                currency = currency,
+                                priority = if (debt.status != DebtStatus.PAGADA) index + 1 else null,
+                                recommendedPaymentCents = recommendedPayments[debt.id],
+                                onPaymentClick = { payingDebt = debt },
+                                onDeleteClick = { vm.deleteWithUndo(debt) }
                             )
                         }
+                        is DebtsUiState.Error -> item { UiStateErrorContent(state.message, vm::retry) }
                     }
-                }
-            } else {
-                items(items, key = { it.id }) { debt ->
-                    DebtItemCard(
-                        debt = debt,
-                        currency = currency,
-                        onPaymentClick = { payingDebt = debt },
-                        onDeleteClick = { deletingDebt = debt }
-                    )
+                    item { Spacer(Modifier.navigationBarsPadding().height(88.dp)) }
                 }
             }
         }
@@ -246,8 +489,8 @@ fun DebtsScreen(
         AddDebtDialog(
             currency = currency,
             onDismiss = { showAddDialog = false },
-            onConfirm = { creditor, desc, amount, interest, minPayment, strat ->
-                vm.addDebt(creditor, desc, amount, interest, minPayment, strat)
+            onConfirm = { creditor, desc, amount, interest, minPayment ->
+                vm.addDebt(creditor, desc, amount, interest, minPayment)
                 showAddDialog = false
             }
         )
@@ -265,23 +508,115 @@ fun DebtsScreen(
         )
     }
 
-    deletingDebt?.let { debt ->
-        AlertDialog(
-            onDismissRequest = { deletingDebt = null },
-            title = { Text(stringResource(R.string.debts_delete_dialog_title)) },
-            text = { Text(stringResource(R.string.debts_delete_dialog_message, debt.creditorName)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.delete(debt)
-                    deletingDebt = null
-                }) {
-                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingDebt = null }) { Text(stringResource(R.string.action_cancel)) }
+    if (showPlanConfigDialog) {
+        DebtPlanConfigDialog(
+            monthlyDebtBudgetCents = debtPlanConfig.monthlyDebtBudgetCents,
+            currency = currency,
+            onDismiss = { showPlanConfigDialog = false },
+            onSave = { budget ->
+                vm.saveDebtPlanConfig(budget)
+                showPlanConfigDialog = false
             }
         )
+    }
+}
+
+@Composable
+private fun DebtStrategyCard(
+    strategy: PaymentStrategy,
+    monthlyDebtBudgetCents: Long,
+    currency: String,
+    paymentPlan: DebtPaymentPlan?,
+    paymentPlanError: String?,
+    onStrategySelected: (PaymentStrategy) -> Unit,
+    onConfigurePlan: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.debts_payment_plan_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                InfoTooltip(
+                    text = stringResource(R.string.tooltip_payment_plan),
+                    rich = false
+                )
+            }
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                PaymentStrategy.entries.forEachIndexed { index, item ->
+                    SegmentedButton(
+                        selected = strategy == item,
+                        onClick = { onStrategySelected(item) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = PaymentStrategy.entries.size
+                        ),
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (item == PaymentStrategy.SNOWBALL) {
+                                        R.string.debts_payment_plan_snowball
+                                    } else {
+                                        R.string.debts_payment_plan_avalanche
+                                    }
+                                )
+                            )
+                        }
+                    )
+                }
+            }
+            Text(
+                stringResource(R.string.debts_payment_plan_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (monthlyDebtBudgetCents > 0L) {
+                Text(
+                    stringResource(R.string.debts_plan_budget_summary, money(monthlyDebtBudgetCents, currency)),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (paymentPlan?.isUnderfunded == true) {
+                    Text(
+                        stringResource(
+                            R.string.debts_plan_underfunded,
+                            money(monthlyDebtBudgetCents, currency),
+                            money(paymentPlan.minimumRequiredCents, currency)
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            } else {
+                Text(
+                    stringResource(R.string.debts_plan_not_configured),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            paymentPlanError?.let { message ->
+                Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            OutlinedButton(onClick = onConfigurePlan, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    stringResource(
+                        if (monthlyDebtBudgetCents > 0L) {
+                            R.string.debts_plan_edit
+                        } else {
+                            R.string.debts_plan_configure
+                        }
+                    )
+                )
+            }
+        }
     }
 }
 
@@ -289,13 +624,17 @@ fun DebtsScreen(
 private fun DebtItemCard(
     debt: Debt,
     currency: String,
+    priority: Int?,
+    recommendedPaymentCents: Long?,
     onPaymentClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     val isPaid = debt.status == DebtStatus.PAGADA
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
         colors = CardDefaults.cardColors(
             containerColor = if (isPaid) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
             else MaterialTheme.colorScheme.surface
@@ -350,7 +689,7 @@ private fun DebtItemCard(
                     Text(stringResource(R.string.debts_pending_amount_label), style = MaterialTheme.typography.labelSmall)
                     Text(
                         money(debt.amountCents, currency),
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineSmall.withTabularFigures(),
                         fontWeight = FontWeight.Bold,
                         color = if (isPaid) ExtendedTheme.success else MaterialTheme.colorScheme.error
                     )
@@ -364,7 +703,14 @@ private fun DebtItemCard(
                     if (debt.minimumPaymentCents > 0L) {
                         Text(
                             stringResource(R.string.debts_min_payment_format, money(debt.minimumPaymentCents, currency)),
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall.withTabularFigures()
+                        )
+                    }
+                    recommendedPaymentCents?.let { amount ->
+                        Text(
+                            stringResource(R.string.debts_plan_recommended_payment, money(amount, currency)),
+                            style = MaterialTheme.typography.bodySmall.withTabularFigures(),
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -377,16 +723,13 @@ private fun DebtItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AssistChip(
-                    onClick = {},
-                    label = {
-                        Text(
-                            if (debt.strategy == DebtStrategy.SNOWBALL) stringResource(R.string.debts_strategy_snowball)
-                            else stringResource(R.string.debts_strategy_avalanche),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                )
+                if (priority != null) {
+                    Text(
+                        stringResource(R.string.debts_priority_format, priority),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
 
                 Row {
                     if (!isPaid) {
@@ -422,30 +765,42 @@ private fun AddDebtDialog(
         desc: String,
         amountCents: Long,
         interestPercent: Float,
-        minimumPaymentCents: Long,
-        strategy: DebtStrategy
+        minimumPaymentCents: Long
     ) -> Unit
 ) {
-    var creditor by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var amountText by remember { mutableStateOf("") }
-    var interestText by remember { mutableStateOf("") }
-    var minPaymentText by remember { mutableStateOf("") }
-    var selectedStrategy by remember { mutableStateOf(DebtStrategy.SNOWBALL) }
+    var creditor by rememberSaveable { mutableStateOf("") }
+    val haptics = rememberAppHaptics()
+    var description by rememberSaveable { mutableStateOf("") }
+    var amountText by rememberSaveable { mutableStateOf("") }
+    var interestText by rememberSaveable { mutableStateOf("") }
+    var minPaymentText by rememberSaveable { mutableStateOf("") }
+    var creditorError by rememberSaveable { mutableStateOf(false) }
+    var amountError by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.debts_dialog_add_title)) },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedTextField(
                     value = creditor,
-                    onValueChange = { creditor = it },
+                    onValueChange = { creditor = it; creditorError = false },
                     label = { Text(stringResource(R.string.debts_field_creditor_label)) },
                     placeholder = { Text(stringResource(R.string.debts_field_creditor_placeholder)) },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Next
+                    ),
+                    isError = creditorError,
+                    supportingText = if (creditorError) {
+                        { Text("Escribe el nombre del acreedor") }
+                    } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -454,69 +809,81 @@ private fun AddDebtDialog(
                     onValueChange = { description = it },
                     label = { Text(stringResource(R.string.debts_field_concept_label)) },
                     placeholder = { Text(stringResource(R.string.debts_field_concept_placeholder)) },
-                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Next
+                    ),
+                    minLines = 2,
+                    maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it },
-                    label = { Text("${stringResource(R.string.debts_field_amount_label)} ($currency)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    onValueChange = { amountText = sanitizeDecimalInput(it, 2); amountError = false },
+                    label = { Text(stringResource(R.string.debts_field_amount_label)) },
+                    prefix = { Text(currency) },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next
+                    ),
+                    isError = amountError,
+                    supportingText = if (amountError) {
+                        { Text("Ingresa un monto válido mayor a 0") }
+                    } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = interestText,
-                        onValueChange = { interestText = it },
+                        onValueChange = { interestText = sanitizeDecimalInput(it) },
                         label = { Text(stringResource(R.string.debts_field_interest_label)) },
                         placeholder = { Text(stringResource(R.string.debts_field_interest_placeholder)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = ImeAction.Next
+                        ),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = minPaymentText,
-                        onValueChange = { minPaymentText = it },
-                        label = { Text("${stringResource(R.string.debts_field_min_payment_label)} ($currency)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        onValueChange = { minPaymentText = sanitizeDecimalInput(it, 2) },
+                        label = { Text(stringResource(R.string.debts_field_min_payment_label)) },
+                        prefix = { Text(currency) },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = ImeAction.Done
+                        ),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.debts_payment_strategy_label), style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = selectedStrategy == DebtStrategy.SNOWBALL,
-                        onClick = { selectedStrategy = DebtStrategy.SNOWBALL },
-                        label = { Text(stringResource(R.string.debts_strategy_snowball)) }
-                    )
-                    FilterChip(
-                        selected = selectedStrategy == DebtStrategy.AVALANCHE,
-                        onClick = { selectedStrategy = DebtStrategy.AVALANCHE },
-                        label = { Text(stringResource(R.string.debts_strategy_avalanche)) }
-                    )
-                }
+
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    val amount = parseMoneyToCents(amountText) ?: 0L
+                    val parsedAmount = parseMoneyToCents(amountText)
                     val interest = interestText.toFloatOrNull() ?: 0f
                     val minPayment = parseMoneyToCents(minPaymentText) ?: 0L
+                    creditorError = creditor.isBlank()
+                    amountError = parsedAmount == null || parsedAmount <= 0L
 
-                    if (creditor.isNotBlank() && amount > 0L) {
+                    if (!creditorError && !amountError && parsedAmount != null) {
+                        haptics.perform(AppHapticEvent.Confirm)
+                        val amount = parsedAmount
                         onConfirm(
                             creditor.trim(),
                             description.trim(),
                             amount,
                             interest,
-                            minPayment,
-                            selectedStrategy
+                            minPayment
                         )
+                    } else {
+                        haptics.perform(AppHapticEvent.Reject)
                     }
                 }
             ) {
@@ -529,6 +896,8 @@ private fun AddDebtDialog(
     )
 }
 
+
+
 @Composable
 private fun MakePaymentDialog(
     debt: Debt,
@@ -536,7 +905,9 @@ private fun MakePaymentDialog(
     onDismiss: () -> Unit,
     onConfirm: (paymentCents: Long) -> Unit
 ) {
-    var paymentText by remember { mutableStateOf("") }
+    var paymentText by rememberSaveable { mutableStateOf("") }
+    var paymentError by rememberSaveable { mutableStateOf(false) }
+    val haptics = rememberAppHaptics()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -545,14 +916,22 @@ private fun MakePaymentDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     stringResource(R.string.debts_current_debt_format, money(debt.amountCents, currency)),
-                    style = MaterialTheme.typography.titleSmall
+                    style = MaterialTheme.typography.titleSmall.withTabularFigures()
                 )
 
                 OutlinedTextField(
                     value = paymentText,
-                    onValueChange = { paymentText = it },
-                    label = { Text("${stringResource(R.string.debts_field_payment_amount_label)} ($currency)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    onValueChange = { paymentText = sanitizeDecimalInput(it, 2); paymentError = false },
+                    label = { Text(stringResource(R.string.debts_field_payment_amount_label)) },
+                    prefix = { Text(currency) },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next
+                    ),
+                    isError = paymentError,
+                    supportingText = if (paymentError) {
+                        { Text("Ingresa un monto válido mayor a 0") }
+                    } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -583,14 +962,60 @@ private fun MakePaymentDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val cents = parseMoneyToCents(paymentText) ?: 0L
-                    if (cents > 0L) {
+                    val cents = parseMoneyToCents(paymentText)
+                    paymentError = cents == null || cents <= 0L
+                    if (!paymentError && cents != null) {
+                        haptics.perform(AppHapticEvent.Confirm)
                         onConfirm(cents)
+                    } else {
+                        haptics.perform(AppHapticEvent.Reject)
                     }
                 }
             ) {
                 Text(stringResource(R.string.debts_btn_confirm_payment))
             }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun DebtPlanConfigDialog(
+    monthlyDebtBudgetCents: Long,
+    currency: String,
+    onDismiss: () -> Unit,
+    onSave: (monthlyDebtBudgetCents: Long) -> Unit
+) {
+    var budgetText by rememberSaveable(monthlyDebtBudgetCents) {
+        mutableStateOf(if (monthlyDebtBudgetCents > 0L) BigDecimal.valueOf(monthlyDebtBudgetCents, 2).toPlainString() else "")
+    }
+    var error by rememberSaveable { mutableStateOf<Int?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.debts_plan_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = budgetText,
+                    onValueChange = { budgetText = sanitizeDecimalInput(it, 2); error = null },
+                    label = { Text(stringResource(R.string.debts_plan_monthly_budget_label)) },
+                    prefix = { Text(currency) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val budget = parseMoneyToCents(budgetText)
+                error = if (budget == null || budget <= 0L) R.string.debts_plan_budget_invalid else null
+                if (error == null && budget != null) onSave(budget)
+            }) { Text(stringResource(R.string.action_save)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }

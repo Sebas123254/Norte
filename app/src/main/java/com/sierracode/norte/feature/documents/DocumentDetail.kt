@@ -26,8 +26,13 @@ import com.sierracode.norte.R
 import com.sierracode.norte.data.local.entity.Document
 import com.sierracode.norte.data.local.entity.computedStatus
 import com.sierracode.norte.data.local.repository.DocumentRepository
+import com.sierracode.norte.ui.UiState
+import com.sierracode.norte.ui.components.UiStateErrorContent
+import com.sierracode.norte.ui.components.UiStateLoadingCards
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -37,10 +42,25 @@ import javax.inject.Inject
 class DocumentDetailViewModel @Inject constructor(
     private val repo: DocumentRepository
 ) : ViewModel() {
-    private val _document = MutableStateFlow<Document?>(null)
-    val document = _document.asStateFlow()
+    private val _document = MutableStateFlow<UiState<Document>>(UiState.Loading)
+    val document: StateFlow<UiState<Document>> = _document.asStateFlow()
+    private var currentId: String? = null
 
-    fun load(id: String) = viewModelScope.launch { _document.value = repo.getById(id) }
+    fun load(id: String) {
+        currentId = id
+        viewModelScope.launch {
+            _document.value = UiState.Loading
+            try {
+                _document.value = repo.getById(id)?.let { document -> UiState.Loaded(document) } ?: UiState.Empty
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _document.value = UiState.Error("No se pudo cargar el documento.")
+            }
+        }
+    }
+
+    fun retry() { currentId?.let(::load) }
 
     fun delete(doc: Document, onDone: () -> Unit) = viewModelScope.launch {
         repo.delete(doc)
@@ -56,8 +76,8 @@ fun DocumentDetailScreen(
     vm: DocumentDetailViewModel = hiltViewModel()
 ) {
     LaunchedEffect(documentId) { vm.load(documentId) }
-    val doc by vm.document.collectAsState()
-    val currentDoc = doc   // copia local para permitir smart cast
+    val documentState by vm.document.collectAsState()
+    val currentDoc = (documentState as? UiState.Loaded)?.data
 
     Scaffold(
         topBar = {
@@ -86,47 +106,32 @@ fun DocumentDetailScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (currentDoc == null) {
-                Text(stringResource(R.string.documents_detail_loading), style = MaterialTheme.typography.bodyLarge)
-            } else {
-                currentDoc.fileUri?.let { AttachmentCard(it) }
-
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(currentDoc.name, style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            stringResource(R.string.documents_detail_type, currentDoc.documentType.name),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            stringResource(R.string.documents_detail_owner, currentDoc.ownerName),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            stringResource(R.string.documents_detail_category, currentDoc.category),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            stringResource(R.string.documents_detail_status, currentDoc.computedStatus().name),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        currentDoc.issueDateEpochDay?.let {
-                            Text(
-                                stringResource(R.string.documents_detail_issue_date, LocalDate.ofEpochDay(it).toString()),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        currentDoc.expiryDateEpochDay?.let {
-                            Text(
-                                stringResource(R.string.documents_detail_expiry_date, LocalDate.ofEpochDay(it).toString()),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        currentDoc.notes?.let {
-                            Text(
-                                stringResource(R.string.documents_detail_notes, it),
-                                style = MaterialTheme.typography.bodySmall
-                            )
+            when (val state = documentState) {
+                UiState.Loading -> UiStateLoadingCards(count = 1)
+                is UiState.Error -> UiStateErrorContent(state.message, vm::retry)
+                UiState.Empty -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("No se encontró este documento.", style = MaterialTheme.typography.bodyLarge)
+                    TextButton(onClick = { nav.popBackStack() }) { Text(stringResource(R.string.action_back)) }
+                }
+                is UiState.Loaded -> {
+                    val document = state.data
+                    document.fileUri?.let { AttachmentCard(it) }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(document.name, style = MaterialTheme.typography.titleLarge)
+                            Text(stringResource(R.string.documents_detail_type, document.documentType.name), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.documents_detail_owner, document.ownerName), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.documents_detail_category, document.category), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.documents_detail_status, document.computedStatus().name), style = MaterialTheme.typography.bodyMedium)
+                            document.issueDateEpochDay?.let {
+                                Text(stringResource(R.string.documents_detail_issue_date, LocalDate.ofEpochDay(it).toString()), style = MaterialTheme.typography.bodySmall)
+                            }
+                            document.expiryDateEpochDay?.let {
+                                Text(stringResource(R.string.documents_detail_expiry_date, LocalDate.ofEpochDay(it).toString()), style = MaterialTheme.typography.bodySmall)
+                            }
+                            document.notes?.let {
+                                Text(stringResource(R.string.documents_detail_notes, it), style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }

@@ -9,6 +9,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,12 +24,6 @@ fun FilterPanelToggle(
     activeFilterCount: Int,
     onToggle: () -> Unit
 ) {
-    val activeFilterLabel = if (activeFilterCount == 1) {
-        "1 filtro activo"
-    } else {
-        "$activeFilterCount filtros activos"
-    }
-
     TextButton(
         onClick = onToggle,
         modifier = Modifier
@@ -35,13 +31,15 @@ fun FilterPanelToggle(
             .padding(horizontal = 16.dp),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        Icon(Icons.Filled.FilterList, contentDescription = null)
+        BadgedBox(
+            badge = {
+                if (activeFilterCount > 0) Badge { Text(activeFilterCount.toString()) }
+            }
+        ) {
+            Icon(Icons.Filled.FilterList, contentDescription = null)
+        }
         Spacer(Modifier.width(8.dp))
         Text(if (expanded) "Ocultar filtros" else "Mostrar filtros")
-        if (activeFilterCount > 0) {
-            Spacer(Modifier.width(8.dp))
-            Text("· $activeFilterLabel")
-        }
         Spacer(Modifier.weight(1f))
         Icon(
             imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,

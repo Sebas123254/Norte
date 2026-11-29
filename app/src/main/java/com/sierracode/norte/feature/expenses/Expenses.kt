@@ -1,6 +1,10 @@
 package com.sierracode.norte.feature.expenses
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -10,22 +14,32 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.sierracode.norte.R
+import com.sierracode.norte.ui.AppHapticEvent
+import com.sierracode.norte.ui.rememberAppHaptics
 import com.sierracode.norte.data.local.entity.Expense
 import com.sierracode.norte.data.local.entity.ExpenseCategory
 import com.sierracode.norte.data.local.entity.TransactionType
+import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.components.FilterPanelToggle
+import com.sierracode.norte.ui.components.UiStateErrorContent
+import com.sierracode.norte.ui.components.UiStateLoadingCards
 import com.sierracode.norte.ui.theme.ExtendedTheme
+import com.sierracode.norte.util.withTabularFigures
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -35,14 +49,17 @@ fun ExpensesScreen(
     nav: NavController,
     vm: ExpensesViewModel = hiltViewModel()
 ) {
-    val items by vm.filtered.collectAsState()
+    val itemsState by vm.filtered.collectAsState()
+    val items = (itemsState as? UiState.Loaded)?.data.orEmpty()
     val query by vm.query.collectAsState()
     val monthFilter by vm.monthFilter.collectAsState()
     val categoryFilter by vm.categoryFilter.collectAsState()
-    val totals by vm.totals.collectAsState()
+    val totalsState by vm.totals.collectAsState()
+    val totals = (totalsState as? UiState.Loaded)?.data
     val baseCurrency by vm.baseCurrency.collectAsState()
+    val isRefreshing by vm.isRefreshing.collectAsState()
     val pendingUndo by vm.pendingUndo.collectAsState()
-    var filtersExpanded by rememberSaveable { mutableStateOf(true) }
+    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     val activeFilterCount = listOf(
         monthFilter !is MonthFilter.All,
         categoryFilter != null,
@@ -51,13 +68,15 @@ fun ExpensesScreen(
 
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val undoMessage = stringResource(R.string.expense_deleted_snackbar)
+    val undoLabel = stringResource(R.string.action_undo)
 
     // Mostrar snackbar con "Deshacer"
     LaunchedEffect(pendingUndo) {
         val pending = pendingUndo ?: return@LaunchedEffect
         val result = snackbarHost.showSnackbar(
-            message = "Movimiento eliminado",
-            actionLabel = "Deshacer",
+            message = undoMessage,
+            actionLabel = undoLabel,
             duration = SnackbarDuration.Long
         )
         if (result == SnackbarResult.ActionPerformed) vm.undoDelete()
@@ -65,6 +84,7 @@ fun ExpensesScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHost) },
         topBar = {
             TopAppBar(
@@ -73,12 +93,15 @@ fun ExpensesScreen(
                     IconButton(onClick = { nav.navigate(com.sierracode.norte.ui.Route.Statistics.route) }) {
                         Icon(Icons.Filled.BarChart, contentDescription = "Estadísticas")
                     }
-                    Text(
-                        text = formatMoney(totals.balance, baseCurrency),
-                        color = if (totals.balance >= 0) ExtendedTheme.success else MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(end = 16.dp)
-                    )
+                    totals?.let { value ->
+                        Text(
+                            text = formatMoney(value.balance, baseCurrency),
+                            style = MaterialTheme.typography.titleSmall.withTabularFigures(),
+                            color = if (value.balance >= 0) ExtendedTheme.success else MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(end = 16.dp)
+                        )
+                    }
                 }
             )
         },
@@ -90,10 +113,14 @@ fun ExpensesScreen(
             )
         }
     ) { padding ->
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = vm::refresh,
+            modifier = Modifier.fillMaxSize().padding(padding)
+        ) {
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding)
         ) {
             FilterPanelToggle(
                 expanded = filtersExpanded,
@@ -107,6 +134,7 @@ fun ExpensesScreen(
                     onValueChange = vm::setQuery,
                     placeholder = { Text("Buscar por texto o monto…") },
                     leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { vm.setQuery("") }) {
@@ -157,31 +185,47 @@ fun ExpensesScreen(
                 }
             }
 
-            // --- Totales ---
-            TotalsCard(totals, baseCurrency)
-
-            // --- Lista ---
-            if (items.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        "Sin movimientos",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(items, key = { it.id }) { exp ->
-                        ExpenseRow(
-                            expense = exp,
-                            currency = baseCurrency,
-                            onClick = { nav.navigate("expenses/edit/${exp.id}") },
-                            onDelete = { vm.deleteWithUndo(exp) }
+            Crossfade(targetState = itemsState, animationSpec = tween(120), label = "expenses-state") { state ->
+            when (state) {
+                UiState.Loading -> UiStateLoadingCards()
+                is UiState.Error -> UiStateErrorContent(state.message, vm::retry)
+                UiState.Empty -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            if (activeFilterCount > 0) "No hay movimientos que coincidan"
+                            else "Aún no tienes movimientos",
+                            style = MaterialTheme.typography.titleMedium
                         )
+                        Button(onClick = {
+                            if (activeFilterCount > 0) vm.clearFilters()
+                            else nav.navigate("expenses/add")
+                        }) {
+                            Text(if (activeFilterCount > 0) "Limpiar filtros" else "Agregar movimiento")
+                        }
                     }
+                }
+                is UiState.Loaded -> {
+                    totals?.let { TotalsCard(it, baseCurrency) }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(items, key = { it.id }) { exp ->
+                            ExpenseRow(
+                                expense = exp,
+                                currency = baseCurrency,
+                                onClick = { nav.navigate("expenses/edit/${exp.id}") },
+                                onDelete = { vm.deleteWithUndo(exp) }
+                            )
+                        }
+                    }
+                    }
+                }
                 }
             }
         }
@@ -209,27 +253,34 @@ private fun TotalsCard(totals: FilterTotals, currency: String) {
             Text("Total del filtro", style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
+                Column(
+                    modifier = Modifier.semantics(mergeDescendants = true) {}
+                ) {
                     Text("Gastos", style = MaterialTheme.typography.labelSmall)
                     Text(
                         formatMoney(totals.expenses, currency),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.withTabularFigures(),
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                Column {
+                Column(
+                    modifier = Modifier.semantics(mergeDescendants = true) {}
+                ) {
                     Text("Ingresos", style = MaterialTheme.typography.labelSmall)
                     Text(
                         formatMoney(totals.incomes, currency),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.withTabularFigures(),
                         color = ExtendedTheme.success
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
+                Column(
+                    modifier = Modifier.semantics(mergeDescendants = true) {},
+                    horizontalAlignment = Alignment.End
+                ) {
                     Text("Balance", style = MaterialTheme.typography.labelSmall)
                     Text(
                         formatMoney(totals.balance, currency),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.withTabularFigures(),
                         fontWeight = FontWeight.Bold,
                         color = if (totals.balance >= 0) ExtendedTheme.success else MaterialTheme.colorScheme.error
                     )
@@ -240,19 +291,25 @@ private fun TotalsCard(totals: FilterTotals, currency: String) {
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun ExpenseRow(
     expense: Expense,
     currency: String,
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
     val isIncome = expense.type == TransactionType.INGRESO
+    val haptics = rememberAppHaptics()
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { haptics.perform(AppHapticEvent.LongPress) }
+            )
+            .semantics(mergeDescendants = true) {}
     ) {
         Row(
             Modifier
@@ -286,7 +343,7 @@ private fun ExpenseRow(
             }
             Text(
                 (if (isIncome) "+" else "-") + formatMoney(expense.amountCents, currency),
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.withTabularFigures(),
                 fontWeight = FontWeight.SemiBold,
                 color = if (isIncome) ExtendedTheme.success else MaterialTheme.colorScheme.error
             )

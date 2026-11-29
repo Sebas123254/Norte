@@ -3,6 +3,7 @@ package com.sierracode.norte.util
 import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
+import androidx.compose.ui.text.TextStyle
 
 /**
  * Formatea una cantidad en centavos con la moneda especificada (código ISO 4217, p. ej. "MXN", "USD").
@@ -34,6 +35,8 @@ fun money(cents: Long, currencyCode: String = "MXN"): String {
         "$validCode %.2f".format(Locale.US, amount)
     }
 }
+
+fun TextStyle.withTabularFigures(): TextStyle = copy(fontFeatureSettings = "tnum")
 
 fun parseMoneyToCents(text: String): Long? {
     val input = text.trim().replace("$", "").replace(" ", "")

@@ -9,6 +9,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.sierracode.norte.R
+import com.sierracode.norte.ui.AppHapticEvent
+import com.sierracode.norte.ui.rememberAppHaptics
 import com.sierracode.norte.data.local.entity.Document
 import com.sierracode.norte.data.local.entity.DocumentType
 import com.sierracode.norte.data.local.repository.DocumentRepository
@@ -19,6 +21,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import javax.inject.Inject
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
@@ -27,14 +31,24 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.rememberLauncherForActivityResult
 import android.content.Intent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.saveable.rememberSaveable
 
 @HiltViewModel
 class DocumentFormViewModel @Inject constructor(
@@ -69,6 +83,7 @@ class DocumentFormViewModel @Inject constructor(
 @Composable
 fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewModel()) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val haptics = rememberAppHaptics()
 
     var name by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("") }
@@ -78,7 +93,8 @@ fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewM
     var issue by remember { mutableStateOf<LocalDate?>(null) }
     var expiry by remember { mutableStateOf<LocalDate?>(null) }
     var fileUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    var typeMenu by remember { mutableStateOf(false) }
+    var typeMenu by rememberSaveable { mutableStateOf(false) }
+    var nameSubmitted by rememberSaveable { mutableStateOf(false) }
 
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -107,41 +123,164 @@ fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewM
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            OutlinedTextField(name, { name = it }, label = { Text("Nombre *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(category, { category = it }, label = { Text("Categoría") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(owner, { owner = it }, label = { Text("Propietario") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Organiza tus documentos importantes",
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    "Añade una fecha de vencimiento para recibir recordatorios a tiempo.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-            Box {
-                OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Tipo: ${type.name}")
-                }
-                DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
-                    DocumentType.entries.forEach { t ->
-                        DropdownMenuItem(text = { Text(t.name) }, onClick = { type = t; typeMenu = false })
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "Datos del documento",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Nombre del documento *") },
+                        placeholder = { Text("Ej. Pasaporte, póliza, recibo") },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next
+                        ),
+                        isError = nameSubmitted && name.isBlank(),
+                        supportingText = if (nameSubmitted && name.isBlank()) {
+                            { Text("El nombre del documento es obligatorio") }
+                        } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = category,
+                        onValueChange = { category = it },
+                        label = { Text("Categoría") },
+                        placeholder = { Text("Ej. Viajes, salud") },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = owner,
+                        onValueChange = { owner = it },
+                        label = { Text("Propietario") },
+                        placeholder = { Text("Yo") },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Box {
+                        OutlinedButton(
+                            onClick = { typeMenu = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Tipo de documento", style = MaterialTheme.typography.labelSmall)
+                                    Text(type.formLabel(), style = MaterialTheme.typography.bodyLarge)
+                                }
+                                Icon(Icons.Filled.ExpandMore, contentDescription = null)
+                            }
+                        }
+                        DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                            DocumentType.entries.forEach { documentType ->
+                                DropdownMenuItem(
+                                    text = { Text(documentType.formLabel()) },
+                                    onClick = { type = documentType; typeMenu = false }
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            DateField("Emisión", issue) { issue = it }
-            DateField("Vencimiento", expiry) { expiry = it }
-
-            OutlinedButton(
-                onClick = { picker.launch(arrayOf("image/*", "application/pdf")) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.AttachFile, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (fileUri == null) "Adjuntar foto o PDF" else "Adjunto seleccionado ✓")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Fechas importantes",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() }
+                )
+                DateField("Emisión", issue) { issue = it }
+                DateField("Vencimiento", expiry) { expiry = it }
             }
 
-            OutlinedTextField(notes, { notes = it }, label = { Text("Notas") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "Archivo y notas (opcional)",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    OutlinedButton(
+                        onClick = { picker.launch(arrayOf("image/*", "application/pdf")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.AttachFile, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (fileUri == null) "Adjuntar foto o PDF" else "Archivo listo para guardar")
+                    }
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Notas") },
+                        placeholder = { Text("Añade algún detalle útil") },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Done
+                        ),
+                        minLines = 3,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
 
             Button(
-                enabled = name.isNotBlank(),
                 onClick = {
+                    nameSubmitted = true
+                    if (name.isBlank()) {
+                        haptics.perform(AppHapticEvent.Reject)
+                        return@Button
+                    }
                     if (expiry != null && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                         androidx.core.app.ActivityCompat.requestPermissions(
                             context as android.app.Activity,
@@ -150,21 +289,51 @@ fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewM
                         )
                     }
                     vm.save(name, category, owner, type, issue, expiry, notes, fileUri?.toString()) {
+                        haptics.perform(AppHapticEvent.Confirm)
                         nav.popBackStack()
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Guardar") }
+            ) {
+                Icon(Icons.Filled.Check, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Guardar documento")
+            }
         }
     }
+}
+
+private fun DocumentType.formLabel(): String = when (this) {
+    DocumentType.LICENCIA -> "Licencia"
+    DocumentType.PASAPORTE -> "Pasaporte"
+    DocumentType.SEGURO_MEDICO -> "Seguro médico"
+    DocumentType.COLEGIATURA -> "Colegiatura"
+    DocumentType.TARJETA -> "Tarjeta"
+    DocumentType.CONTRATO -> "Contrato"
+    DocumentType.OTRO -> "Otro"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DateField(label: String, value: LocalDate?, onChange: (LocalDate?) -> Unit) {
-    var show by remember { mutableStateOf(false) }
+    var show by rememberSaveable { mutableStateOf(false) }
     OutlinedButton(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) {
-        Text("$label: ${value?.toString() ?: "—"}")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(Icons.Filled.CalendarMonth, contentDescription = null)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelSmall)
+                Text(
+                    value?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.getDefault()))
+                        ?: "Seleccionar fecha",
+                    style = MaterialTheme.typography.bodyLarge
+                )
+            }
+            Icon(Icons.Filled.ExpandMore, contentDescription = null)
+        }
     }
     if (show) {
         val state = rememberDatePickerState(

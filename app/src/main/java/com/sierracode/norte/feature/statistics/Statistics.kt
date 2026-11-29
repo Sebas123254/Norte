@@ -44,6 +44,7 @@ import com.sierracode.norte.feature.expenses.label
 import com.sierracode.norte.ui.components.FilterPanelToggle
 import com.sierracode.norte.ui.theme.ExtendedTheme
 import com.sierracode.norte.util.money
+import com.sierracode.norte.util.withTabularFigures
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
@@ -55,7 +56,7 @@ fun StatisticsScreen(
     vm: StatisticsViewModel = hiltViewModel()
 ) {
     val uiState by vm.uiState.collectAsStateWithLifecycle()
-    var filtersExpanded by rememberSaveable { mutableStateOf(true) }
+    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -174,6 +175,7 @@ private fun PeriodSummaryCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp)
+                .semantics(mergeDescendants = true) {}
         ) {
             val periodText = when (period) {
                 StatisticsPeriod.SIX_MONTHS -> stringResource(R.string.stats_period_6_months)
@@ -188,7 +190,7 @@ private fun PeriodSummaryCard(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = money(totalSpentCents, currency),
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineMedium.withTabularFigures(),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
@@ -290,7 +292,7 @@ private fun MonthComparisonCard(
                 }
                 Text(
                     text = summaryText,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.withTabularFigures(),
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -301,7 +303,9 @@ private fun MonthComparisonCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(
+                    modifier = Modifier.semantics(mergeDescendants = true) {}
+                ) {
                     Text(
                         text = "$prevMonthName (anterior)",
                         style = MaterialTheme.typography.labelSmall,
@@ -309,11 +313,14 @@ private fun MonthComparisonCard(
                     )
                     Text(
                         text = money(comparison.previousSpentCents, currency),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.withTabularFigures(),
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
+                Column(
+                    modifier = Modifier.semantics(mergeDescendants = true) {},
+                    horizontalAlignment = Alignment.End
+                ) {
                     Text(
                         text = "Este mes",
                         style = MaterialTheme.typography.labelSmall,
@@ -321,7 +328,7 @@ private fun MonthComparisonCard(
                     )
                     Text(
                         text = money(comparison.currentSpentCents, currency),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.withTabularFigures(),
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -373,8 +380,12 @@ private fun MonthlyExpensesBarChartCard(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = if (maxAmount > 0L) "Máximo en el período: ${money(maxAmount, currency)}" else "Meses vacíos = $0",
-                style = MaterialTheme.typography.labelSmall,
+                text = if (maxAmount > 0L) {
+                    "Máximo en el período: ${money(maxAmount, currency)}"
+                } else {
+                    "Meses vacíos = ${money(0L, currency)}"
+                },
+                style = MaterialTheme.typography.labelSmall.withTabularFigures(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
@@ -604,7 +615,9 @@ private fun CategoryLegendRow(
     currency: String
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -634,7 +647,7 @@ private fun CategoryLegendRow(
         )
         Text(
             text = money(item.amountCents, currency),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.withTabularFigures(),
             fontWeight = FontWeight.SemiBold
         )
     }

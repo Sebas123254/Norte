@@ -22,11 +22,13 @@ import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -37,10 +39,14 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.sierracode.norte.R
 import com.sierracode.norte.data.CurrencyConverter
+import com.sierracode.norte.data.convertCurrencyCents
 import com.sierracode.norte.data.backup.BackupManager
 import com.sierracode.norte.data.settings.AppSettings
 import com.sierracode.norte.data.settings.AppThemeConfig
 import com.sierracode.norte.data.settings.SettingsStore
+import com.sierracode.norte.util.money
+import com.sierracode.norte.util.sanitizeDecimalInput
+import com.sierracode.norte.util.withTabularFigures
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -157,9 +163,9 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val settings by vm.settings.collectAsState()
-    var targetCurrencyForChange by remember { mutableStateOf<String?>(null) }
-    var showReminderDialog by remember { mutableStateOf(false) }
-    var showClearConfirmationDialog by remember { mutableStateOf(false) }
+    var targetCurrencyForChange by rememberSaveable { mutableStateOf<String?>(null) }
+    var showReminderDialog by rememberSaveable { mutableStateOf(false) }
+    var showClearConfirmationDialog by rememberSaveable { mutableStateOf(false) }
 
     val successExportBackupMsg = stringResource(R.string.settings_backup_export_success)
     val successRestoreBackupMsg = stringResource(R.string.settings_backup_restore_success)
@@ -530,7 +536,10 @@ fun SettingsScreen(
                     value = daysText,
                     onValueChange = { daysText = it.filter { ch -> ch.isDigit() } },
                     label = { Text(stringResource(R.string.settings_reminders_days_label)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -583,6 +592,9 @@ private fun ChangeCurrencyDialog(
     var rateText by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val invalidRateMsg = stringResource(R.string.settings_currency_error_invalid_rate)
+    val rate = rateText.replace(',', '.').toDoubleOrNull()
+        ?.takeIf { it.isFinite() && it > 0.0 }
+    val previewCents = rate?.let { convertCurrencyCents(10_000L, it) }
 
     AlertDialog(
         onDismissRequest = { if (!isConverting) onDismiss() },
@@ -609,17 +621,33 @@ private fun ChangeCurrencyDialog(
                 OutlinedTextField(
                     value = rateText,
                     onValueChange = {
-                        rateText = it
+                        rateText = sanitizeDecimalInput(it)
                         errorMessage = null
                     },
+                    label = { Text(newCurrency) },
                     placeholder = { Text(stringResource(R.string.settings_currency_rate_placeholder)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Done
+                    ),
                     singleLine = true,
                     isError = errorMessage != null,
                     supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !isConverting
                 )
+
+                previewCents?.let { convertedCents ->
+                    Text(
+                        text = stringResource(
+                            R.string.settings_currency_preview,
+                            money(10_000L, currentCurrency),
+                            money(convertedCents, newCurrency)
+                        ),
+                        style = MaterialTheme.typography.bodySmall.withTabularFigures(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 if (isConverting) {
                     Row(
@@ -638,8 +666,7 @@ private fun ChangeCurrencyDialog(
             TextButton(
                 enabled = !isConverting,
                 onClick = {
-                    val rate = rateText.replace(',', '.').toDoubleOrNull()
-                    if (rate == null || rate <= 0.0) {
+                    if (rate == null) {
                         errorMessage = invalidRateMsg
                     } else {
                         onConfirm(rate)

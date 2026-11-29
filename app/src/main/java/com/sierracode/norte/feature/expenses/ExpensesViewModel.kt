@@ -9,6 +9,8 @@ import com.sierracode.norte.data.local.repository.ExpenseRepository
 import com.sierracode.norte.data.settings.SettingsStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
+import com.sierracode.norte.ui.UiState
+import com.sierracode.norte.ui.asUiState
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
@@ -45,25 +47,42 @@ class ExpensesViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "MXN")
 
     // ---- Lista filtrada ----
-    val filtered: StateFlow<List<Expense>> = combine(
-        repo.observeAll(), _query, _monthFilter, _categoryFilter
-    ) { all, q, month, cat ->
-        all.filter { e ->
-            matchesQuery(e, q) && matchesMonth(e, month) && (cat == null || e.category == cat)
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val refreshVersion = MutableStateFlow(0)
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
-    // ---- Totales del filtro ----
-    val totals: StateFlow<FilterTotals> = filtered
-        .map { list ->
-            var gasto = 0L; var ingreso = 0L
-            list.forEach {
-                if (it.type == TransactionType.GASTO) gasto += it.amountCents
-                else ingreso += it.amountCents
+    val filtered: StateFlow<UiState<List<Expense>>> = refreshVersion
+        .flatMapLatest {
+            combine(repo.observeAll(), _query, _monthFilter, _categoryFilter) { all, q, month, cat ->
+                all.filter { e ->
+                    matchesQuery(e, q) && matchesMonth(e, month) && (cat == null || e.category == cat)
+                }
+            }.asUiState(
+                errorMessage = "No se pudieron cargar los movimientos.",
+                isEmpty = { it.isEmpty() },
+                emitLoading = { !_isRefreshing.value }
+            ).onEach { state ->
+                if (state !is UiState.Loading) _isRefreshing.value = false
             }
-            FilterTotals(gasto, ingreso)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FilterTotals(0, 0))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
+
+    val totals: StateFlow<UiState<FilterTotals>> = filtered.map { state ->
+        when (state) {
+            UiState.Loading -> UiState.Loading
+            UiState.Empty -> UiState.Empty
+            is UiState.Error -> state
+            is UiState.Loaded -> {
+                var expenses = 0L
+                var incomes = 0L
+                state.data.forEach { expense ->
+                    if (expense.type == TransactionType.GASTO) expenses += expense.amountCents
+                    else incomes += expense.amountCents
+                }
+                UiState.Loaded(FilterTotals(expenses, incomes))
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
 
     // ---- Undo ----
     private val _pendingUndo = MutableStateFlow<Expense?>(null)
@@ -85,6 +104,22 @@ class ExpensesViewModel @Inject constructor(
     fun setQuery(q: String) { _query.value = q }
     fun setMonth(m: MonthFilter) { _monthFilter.value = m }
     fun setCategory(c: ExpenseCategory?) { _categoryFilter.value = c }
+
+    fun clearFilters() {
+        _query.value = ""
+        _monthFilter.value = MonthFilter.All
+        _categoryFilter.value = null
+    }
+
+    fun refresh() {
+        _isRefreshing.value = true
+        refreshVersion.update { it + 1 }
+    }
+
+    fun retry() {
+        _isRefreshing.value = false
+        refreshVersion.update { it + 1 }
+    }
 
     // ---- Helpers ----
     private fun matchesQuery(e: Expense, raw: String): Boolean {
