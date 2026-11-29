@@ -99,7 +99,7 @@
     <string name="goals_new_action">Nueva meta</string>
     <string name="goals_dialog_title">Nueva meta</string>
     <string name="goals_title_label">Título</string>
-    <string name="goals_target_amount_label">Monto objetivo (MXN)</string>
+    <string name="goals_target_amount_label">Monto objetivo</string>
     <string name="goals_progress_format">%1$d%% · %2$s / %3$s</string>
 
     <!-- Deudas -->
@@ -127,14 +127,14 @@
     <string name="debts_field_creditor_placeholder">Ej. BBVA, Liverpool</string>
     <string name="debts_field_concept_label">Concepto</string>
     <string name="debts_field_concept_placeholder">Ej. Tarjeta de crédito, Préstamo</string>
-    <string name="debts_field_amount_label">Monto total (MXN) *</string>
+    <string name="debts_field_amount_label">Monto total *</string>
     <string name="debts_field_interest_label">Interés % anual</string>
     <string name="debts_field_interest_placeholder">30</string>
-    <string name="debts_field_min_payment_label">Pago mín. (MXN)</string>
+    <string name="debts_field_min_payment_label">Pago mín.</string>
     <string name="debts_payment_strategy_label">Estrategia de pago:</string>
     <string name="debts_dialog_payment_title">Abonar a %1$s</string>
     <string name="debts_current_debt_format">Deuda actual: %1$s</string>
-    <string name="debts_field_payment_amount_label">Monto a abonar (MXN)</string>
+    <string name="debts_field_payment_amount_label">Monto a abonar</string>
     <string name="debts_btn_min_payment">Pago mín.</string>
     <string name="debts_btn_pay_all">Liquidar todo</string>
     <string name="debts_btn_confirm_payment">Registrar Abono</string>
@@ -179,6 +179,27 @@
     <string name="settings_currency_confirm_btn">Convertir montos</string>
     <string name="settings_currency_error_invalid_rate">Ingresa una tasa de cambio válida mayor a 0</string>
     <string name="settings_currency_converting">Convirtiendo montos…</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_skip">Omitir</string>
+    <string name="onboarding_next">Siguiente</string>
+    <string name="onboarding_welcome_title">Bienvenido a Norte</string>
+    <string name="onboarding_welcome_body">Tus documentos, gastos, metas y deudas en un solo lugar, guardados en tu teléfono.</string>
+    <string name="onboarding_features_title">Todo bajo control</string>
+    <string name="onboarding_features_body">Norte te ayuda a no olvidar lo importante.</string>
+    <string name="onboarding_feature_docs">Documentos con avisos antes de que venzan</string>
+    <string name="onboarding_feature_expenses">Gastos e ingresos con estadísticas claras</string>
+    <string name="onboarding_feature_goals">Metas de ahorro con ahorro mensual sugerido</string>
+    <string name="onboarding_feature_debts">Deudas con estrategia Bola de Nieve o Avalancha</string>
+    <string name="onboarding_setup_title">Configura lo básico</string>
+    <string name="onboarding_setup_body">Puedes cambiar esto después en Ajustes.</string>
+    <string name="onboarding_currency_label">Moneda base</string>
+    <string name="onboarding_reminder_label">Avisar con anticipación de</string>
+    <string name="onboarding_days_format">%1$d días</string>
+    <string name="onboarding_notif_title">Activa los avisos</string>
+    <string name="onboarding_notif_body">Te avisaremos cuando un documento esté por vencer. Necesitamos tu permiso para enviar notificaciones.</string>
+    <string name="onboarding_enable_and_start">Activar avisos y empezar</string>
+    <string name="onboarding_not_now">Ahora no</string>
 
     <!-- Copia de seguridad y Restauración -->
     <string name="settings_backup_section">Copia de Seguridad y Datos</string>

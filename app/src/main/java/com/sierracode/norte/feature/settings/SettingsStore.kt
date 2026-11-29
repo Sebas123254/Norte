@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -18,7 +19,8 @@ enum class AppThemeConfig { SYSTEM, LIGHT, DARK }
 data class AppSettings(
     val themeConfig: AppThemeConfig = AppThemeConfig.SYSTEM,
     val baseCurrency: String = "MXN",
-    val defaultReminderDays: Int = 30
+    val defaultReminderDays: Int = 30,
+    val onboardingCompleted: Boolean = false
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "norte_settings")
@@ -31,6 +33,7 @@ class SettingsStore @Inject constructor(
         val THEME = stringPreferencesKey("theme")
         val CURRENCY = stringPreferencesKey("base_currency")
         val REMINDER_DAYS = intPreferencesKey("reminder_days")
+        val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -38,7 +41,8 @@ class SettingsStore @Inject constructor(
             themeConfig = runCatching { AppThemeConfig.valueOf(p[Keys.THEME] ?: "") }
                 .getOrDefault(AppThemeConfig.SYSTEM),
             baseCurrency = p[Keys.CURRENCY] ?: "MXN",
-            defaultReminderDays = p[Keys.REMINDER_DAYS] ?: 30
+            defaultReminderDays = p[Keys.REMINDER_DAYS] ?: 30,
+            onboardingCompleted = p[Keys.ONBOARDING_DONE] ?: false
         )
     }
 
@@ -52,6 +56,9 @@ class SettingsStore @Inject constructor(
 
     suspend fun setDefaultReminderDays(days: Int) {
         context.dataStore.edit { it[Keys.REMINDER_DAYS] = days }
+    }
+    suspend fun setOnboardingCompleted(done: Boolean) {
+        context.dataStore.edit { it[Keys.ONBOARDING_DONE] = done }
     }
 
     companion object {

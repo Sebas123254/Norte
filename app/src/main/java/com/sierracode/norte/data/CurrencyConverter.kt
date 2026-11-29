@@ -29,6 +29,11 @@ class CurrencyConverter @Inject constructor(
             }
             db.goalDao().upsertAll(goals)
 
+            val movements = db.goalDao().getAllMovements().map {
+                it.copy(amountCents = convert(it.amountCents, rate))
+            }
+            db.goalDao().upsertAllMovements(movements)
+
             val debts = db.debtDao().getAll().map {
                 it.copy(
                     amountCents = convert(it.amountCents, rate),

@@ -1,9 +1,7 @@
 package com.sierracode.norte.workers
 
 import android.Manifest
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
@@ -11,7 +9,6 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.sierracode.norte.MainActivity
 import com.sierracode.norte.data.local.entity.Document
 import com.sierracode.norte.data.local.repository.DocumentRepository
 import com.sierracode.norte.util.NotificationUtils
@@ -69,71 +66,40 @@ class ReminderWorker @AssistedInject constructor(
             // No repetir el mismo hito ya notificado
             if (doc.lastNotifiedHito == daysUntilExpiry) continue
 
-            val title = when {
-                daysUntilExpiry == 0 -> "⚠️ VENCIMIENTO HOY"
-                daysUntilExpiry == 1 -> "📅 Documento vence mañana"
-                daysUntilExpiry in 2..7 -> "📋 Documento por vencer pronto"
-                else -> "🔔 Recordatorio de documento"
-            }
-            val body = when {
-                daysUntilExpiry == 0 -> "${doc.name} vence HOY"
-                daysUntilExpiry == 1 -> "${doc.name} vence mañana"
-                else -> "${doc.name} vence en $daysUntilExpiry días"
-            }
+            val title = ReminderSupport.title(daysUntilExpiry)
+            val body = ReminderSupport.body(doc.name, daysUntilExpiry)
 
             dueItems.add(DueItem(doc, title, body, daysUntilExpiry))
         }
 
         if (dueItems.isEmpty()) return Result.success()
 
-        // ✅ Fix: ArrayList<String> para que putExtra acepte la lista
-        val intentView = Intent(applicationContext, MainActivity::class.java).apply {
-            putStringArrayListExtra("documentIds", ArrayList(dueItems.map { it.doc.id }))
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-        val intentPostpone = Intent(applicationContext, MainActivity::class.java).apply {
-            action = "postpone"
-            putExtra("postponeDays", 1)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-
-        val pendingIntentView = PendingIntent.getActivity(
-            applicationContext,
-            0,
-            intentView,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val pendingIntentPostpone = PendingIntent.getActivity(
-            applicationContext,
-            1,
-            intentPostpone,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val ids = dueItems.map { it.doc.id }
 
         if (dueItems.size == 1) {
             val item = dueItems.first()
             NotificationUtils.showNotification(
                 applicationContext,
-                CHANNEL_ID,
-                NOTIFICATION_ID,
+                ReminderSupport.CHANNEL_ID,
+                ReminderSupport.NOTIFICATION_ID,
                 item.title,
                 item.body,
                 android.R.drawable.ic_menu_my_calendar,
-                pendingIntentView,
-                pendingIntentPostpone
+                ReminderSupport.viewPendingIntent(applicationContext, ids),
+                ReminderSupport.postponePendingIntent(applicationContext, ids)
             )
         } else {
             val summaryTitle = "${dueItems.size} documentos por vencer"
             val summaryBody = dueItems.joinToString("\n") { "• ${it.body}" }
             NotificationUtils.showNotification(
                 applicationContext,
-                CHANNEL_ID,
-                NOTIFICATION_ID,
+                ReminderSupport.CHANNEL_ID,
+                ReminderSupport.NOTIFICATION_ID,
                 summaryTitle,
                 summaryBody,
                 android.R.drawable.ic_menu_my_calendar,
-                pendingIntentView,
-                pendingIntentPostpone
+                ReminderSupport.viewPendingIntent(applicationContext, ids),
+                ReminderSupport.postponePendingIntent(applicationContext, ids)
             )
         }
 
@@ -164,8 +130,6 @@ class ReminderWorker @AssistedInject constructor(
     }
 
     companion object {
-        private const val CHANNEL_ID = "com.sierracode.norte.documents_channel"
-        private const val NOTIFICATION_ID = 1001
         private val MILESTONES = setOf(0, 1, 3, 7, 14, 30, 60)
     }
 }

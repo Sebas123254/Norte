@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -51,8 +52,20 @@ private val bottomItems = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NorteNavHost() {
+fun NorteNavHost(
+    pendingDocumentIds: List<String>? = null,
+    onDeepLinkHandled: () -> Unit = {}
+) {
     val nav = rememberNavController()
+    LaunchedEffect(pendingDocumentIds) {
+        val ids = pendingDocumentIds ?: return@LaunchedEffect
+        if (ids.size == 1) {
+            nav.navigate("document/${ids.first()}")
+        } else {
+            nav.navigate(Route.Documents.route) { launchSingleTop = true }
+        }
+        onDeepLinkHandled()
+    }
     val backstack by nav.currentBackStackEntryAsState()
     val current = backstack?.destination?.route
     val selectedRoute = when {
