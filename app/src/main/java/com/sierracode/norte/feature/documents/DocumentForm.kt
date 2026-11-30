@@ -3,6 +3,8 @@ package com.sierracode.norte.feature.documents
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.webkit.MimeTypeMap
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.compose.runtime.*
@@ -17,13 +19,20 @@ import com.sierracode.norte.data.local.entity.DocumentType
 import com.sierracode.norte.data.local.repository.DocumentRepository
 import com.sierracode.norte.data.settings.SettingsStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.hilt.navigation.compose.hiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 import javax.inject.Inject
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
@@ -54,7 +63,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 @HiltViewModel
 class DocumentFormViewModel @Inject constructor(
     private val repo: DocumentRepository,
-    private val settingsStore: SettingsStore
+    private val settingsStore: SettingsStore,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     fun save(
@@ -63,6 +73,25 @@ class DocumentFormViewModel @Inject constructor(
         onDone: () -> Unit
     ) = viewModelScope.launch {
         val lead = settingsStore.settings.first().defaultReminderDays
+        val savedFileUri = fileUri?.let { originalFileUri ->
+            try {
+                withContext(Dispatchers.IO) {
+                    val uri = Uri.parse(originalFileUri)
+                    val mime = context.contentResolver.getType(uri)
+                    val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+                    val dir = File(context.filesDir, "attachments").apply { mkdirs() }
+                    val dest = File(dir, "doc_${UUID.randomUUID()}.$ext")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        dest.outputStream().use { input.copyTo(it) }
+                    } ?: throw IOException("No se pudo abrir el archivo adjunto")
+                    Uri.fromFile(dest).toString()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                originalFileUri
+            }
+        }
         repo.upsert(
             Document(
                 ownerName = owner.ifBlank { "Yo" },
@@ -72,7 +101,7 @@ class DocumentFormViewModel @Inject constructor(
                 issueDateEpochDay = issue?.toEpochDay(),
                 expiryDateEpochDay = expiry?.toEpochDay(),
                 reminderLeadDays = lead,
-                fileUri = fileUri,
+                fileUri = savedFileUri,
                 notes = notes.ifBlank { null }
             )
         )

@@ -1,5 +1,6 @@
 package com.sierracode.norte.data.local.entity
 
+import androidx.room.Index
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
@@ -21,7 +22,10 @@ enum class ExpenseCategory {
     OTROS
 }
 
-@Entity(tableName = "expenses")
+@Entity(
+    tableName = "expenses",
+    indices = [Index("dateEpochDay"), Index("category"), Index("type")]
+)
 data class Expense(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val amountCents: Long,

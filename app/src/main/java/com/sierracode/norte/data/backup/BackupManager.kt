@@ -9,9 +9,11 @@ import com.sierracode.norte.data.local.dao.DocumentDao
 import com.sierracode.norte.data.local.dao.ExpenseDao
 import com.sierracode.norte.data.local.dao.GoalDao
 import com.sierracode.norte.data.local.entity.*
+import com.sierracode.norte.data.settings.*
 import com.sierracode.norte.workers.ReminderScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,7 +37,8 @@ class BackupManager @Inject constructor(
     private val documentDao: DocumentDao,
     private val expenseDao: ExpenseDao,
     private val goalDao: GoalDao,
-    private val debtDao: DebtDao
+    private val debtDao: DebtDao,
+    private val settingsStore: SettingsStore,
 ) {
 
     companion object {
@@ -53,10 +56,12 @@ class BackupManager @Inject constructor(
         val goals = goalDao.getAll()
         val debts = debtDao.getAll()
         val movements = goalDao.getAllMovements()
+        val settings = settingsStore.settings.first()
 
         val rootJson = JSONObject().apply {
             put("schemaVersion", AppDatabase.SCHEMA_VERSION)
             put("createdAt", System.currentTimeMillis())
+            put("settings", settingsToJson(settings))
             put("documents", documentsToJson(documents))
             put("expenses", expensesToJson(expenses))
             put("goals", goalsToJson(goals))
@@ -324,6 +329,28 @@ class BackupManager @Inject constructor(
     }
 
     // --- Serialización JSON ---
+
+    private fun settingsToJson(s: AppSettings): JSONObject = JSONObject().apply {
+        put("baseCurrency", s.baseCurrency)
+        put("themeConfig", s.themeConfig.name)
+        put("defaultReminderDays", s.defaultReminderDays)
+        put("monthlyDebtBudgetCents", s.monthlyDebtBudgetCents)
+        s.paymentStrategy?.let { put("paymentStrategy", it.name) }
+        put(
+            "salarySources",
+            JSONArray().apply {
+                s.salarySources.forEach { source ->
+                    val sourceJson = JSONObject().apply {
+                        put("id", source.id)
+                        put("name", source.name)
+                        put("amountCents", source.amountCents)
+                        put("frequency", source.frequency.name)
+                    }
+                    put(sourceJson)
+                }
+            }
+        )
+    }
 
     private fun documentsToJson(list: List<Document>): JSONArray {
         val array = JSONArray()
