@@ -1,5 +1,6 @@
 package com.sierracode.norte.feature.dashboard
 
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
@@ -132,6 +133,7 @@ import com.sierracode.norte.util.withTabularFigures
 import com.sierracode.norte.util.parseMoneyToCents
 import com.sierracode.norte.util.sanitizeDecimalInput
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -167,7 +169,8 @@ class DashboardViewModel @Inject constructor(
     private val expenseRepo: ExpenseRepository,
     goalRepo: GoalRepository,
     debtRepo: DebtRepository,
-    private val settingsStore: SettingsStore
+    private val settingsStore: SettingsStore,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
 
@@ -204,7 +207,7 @@ class DashboardViewModel @Inject constructor(
                 estimatedSalaryIncome = estimatedSalaryIncome
             )
         }.asUiState(
-                errorMessage = "No se pudo cargar el resumen del mes.",
+                errorMessage = context.getString(R.string.dashboard_month_summary_load_error),
                 isEmpty = { it.spent == 0L && it.income == 0L },
                 emitLoading = { "monthly" !in refreshingSections.value }
             ).onEach { if (it !is UiState.Loading) finishRefresh("monthly") }
@@ -219,7 +222,7 @@ class DashboardViewModel @Inject constructor(
             if (upcoming.isNotEmpty()) upcoming.take(3)
             else withExpiry.sortedByDescending { it.expiryDateEpochDay }.take(3)
         }.asUiState(
-            errorMessage = "No se pudieron cargar los documentos por vencer.",
+            errorMessage = context.getString(R.string.dashboard_expiring_documents_load_error),
             isEmpty = { it.isEmpty() },
             emitLoading = { "documents" !in refreshingSections.value }
         ).onEach { if (it !is UiState.Loading) finishRefresh("documents") }
@@ -237,7 +240,7 @@ class DashboardViewModel @Inject constructor(
                 withDate.firstOrNull() ?: active.maxByOrNull { it.progressPercent }
             }
         }.asUiState(
-            errorMessage = "No se pudo cargar la meta más próxima.",
+            errorMessage = context.getString(R.string.dashboard_nearest_goal_load_error),
             isEmpty = { it == null },
             emitLoading = { "goal" !in refreshingSections.value }
         ).onEach { if (it !is UiState.Loading) finishRefresh("goal") }
@@ -247,7 +250,7 @@ class DashboardViewModel @Inject constructor(
         combine(debtRepo.observeTotalActive(), debtRepo.observeActive()) { total, debts ->
             DashboardDebtSummary(total ?: 0L, debts.map { it.creditorName })
         }.asUiState(
-            errorMessage = "No se pudo cargar el resumen de deudas.",
+            errorMessage = context.getString(R.string.dashboard_debt_summary_load_error),
             isEmpty = { it.creditors.isEmpty() },
             emitLoading = { "debt" !in refreshingSections.value }
         ).onEach { if (it !is UiState.Loading) finishRefresh("debt") }
@@ -1208,8 +1211,8 @@ private fun ExpiringDocumentsCard(
                         daysRemaining == null -> Triple("Sin fecha", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
                         daysRemaining < 0L -> Triple("Vencido", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
                         daysRemaining == 0L -> Triple("Vence hoy", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-                        daysRemaining <= 7L -> Triple("Vence en $daysRemaining d", ExtendedTheme.warningContainer, ExtendedTheme.onWarningContainer)
-                        else -> Triple("Vence en $daysRemaining d", ExtendedTheme.successContainer, ExtendedTheme.onSuccessContainer)
+                        daysRemaining <= 7L -> Triple(stringResource(R.string.dashboard_expires_in_days, daysRemaining), ExtendedTheme.warningContainer, ExtendedTheme.onWarningContainer)
+                        else -> Triple(stringResource(R.string.dashboard_expires_in_days, daysRemaining), ExtendedTheme.successContainer, ExtendedTheme.onSuccessContainer)
                     }
 
                     Row(
@@ -1229,7 +1232,7 @@ private fun ExpiringDocumentsCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${doc.ownerName} · ${doc.category}",
+                                text = stringResource(R.string.dashboard_owner_category_format, doc.ownerName, doc.category),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1331,17 +1334,19 @@ private fun NearestGoalCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (amountsVisible) {
-                            "${money(goal.currentAmountCents, currency)} de ${money(goal.targetAmountCents, currency)}"
-                        } else {
-                            "${stringResource(R.string.dashboard_amount_hidden)} de ${stringResource(R.string.dashboard_amount_hidden)}"
-                        },
+                        text = stringResource(
+                            R.string.common_amount_progress_format,
+                            if (amountsVisible) money(goal.currentAmountCents, currency)
+                            else stringResource(R.string.dashboard_amount_hidden),
+                            if (amountsVisible) money(goal.targetAmountCents, currency)
+                            else stringResource(R.string.dashboard_amount_hidden)
+                        ),
                         style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     val percent = (goal.progressPercent * 100).toInt()
                     Text(
-                        text = "$percent%",
+                        text = stringResource(R.string.common_percent_format, percent),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -1364,7 +1369,7 @@ private fun NearestGoalCard(
                             text = when {
                                 daysLeft < 0L -> "Fecha límite vencida"
                                 daysLeft == 0L -> "Vence hoy"
-                                else -> "$daysLeft días restantes"
+                                else -> stringResource(R.string.common_days_left_format, daysLeft)
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (daysLeft < 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant

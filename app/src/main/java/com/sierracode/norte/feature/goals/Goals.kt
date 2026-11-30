@@ -1,5 +1,7 @@
 package com.sierracode.norte.feature.goals
 
+import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -28,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -51,6 +54,8 @@ import com.sierracode.norte.data.settings.SettingsStore
 import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.asUiState
 import com.sierracode.norte.ui.components.FilterPanelToggle
+import com.sierracode.norte.ui.components.SelectionTopBar
+import com.sierracode.norte.ui.components.rememberSelectionState
 import com.sierracode.norte.ui.components.UiStateErrorContent
 import com.sierracode.norte.ui.components.UiStateLoadingCards
 import com.sierracode.norte.ui.theme.ExtendedTheme
@@ -59,6 +64,7 @@ import com.sierracode.norte.util.parseMoneyToCents
 import com.sierracode.norte.util.sanitizeDecimalInput
 import com.sierracode.norte.util.withTabularFigures
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -152,7 +158,8 @@ data class DeletedGoalUndo(
 @HiltViewModel
 class GoalsViewModel @Inject constructor(
     private val repo: GoalRepository,
-    settingsStore: SettingsStore
+    settingsStore: SettingsStore,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     val baseCurrency: StateFlow<String> =
@@ -171,7 +178,7 @@ class GoalsViewModel @Inject constructor(
     val goals: StateFlow<UiState<List<Goal>>> = refreshVersion
         .flatMapLatest {
             repo.observeAll().asUiState(
-                errorMessage = "No se pudieron cargar las metas.",
+                errorMessage = context.getString(R.string.goals_load_error),
                 isEmpty = { it.isEmpty() },
                 emitLoading = { !_isRefreshing.value }
             ).onEach { state ->
@@ -205,23 +212,25 @@ class GoalsViewModel @Inject constructor(
     }
 
     // --- Undo ---
-    private val _pendingUndo = MutableStateFlow<DeletedGoalUndo?>(null)
-    val pendingUndo: StateFlow<DeletedGoalUndo?> = _pendingUndo.asStateFlow()
+    private val _pendingUndo = MutableStateFlow<List<DeletedGoalUndo>>(emptyList())
+    val pendingUndo: StateFlow<List<DeletedGoalUndo>> = _pendingUndo.asStateFlow()
 
-    fun deleteGoalWithUndo(goal: Goal) = viewModelScope.launch {
-        val movements = repo.deleteWithMovements(goal)
-        _pendingUndo.value = DeletedGoalUndo(goal, movements)
+    fun deleteGoalsWithUndo(goals: List<Goal>) = viewModelScope.launch {
+        val undo = goals.map { DeletedGoalUndo(it, repo.deleteWithMovements(it)) }
+        _pendingUndo.value = undo
     }
 
+    fun deleteGoalWithUndo(goal: Goal) = deleteGoalsWithUndo(listOf(goal))
+
     fun undoDelete() = viewModelScope.launch {
-        _pendingUndo.value?.let { undo ->
+        _pendingUndo.value.forEach { undo ->
             repo.restoreGoalWithMovements(undo.goal, undo.movements)
         }
-        _pendingUndo.value = null
+        _pendingUndo.value = emptyList()
     }
 
     fun consumeUndo() {
-        _pendingUndo.value = null
+        _pendingUndo.value = emptyList()
     }
 
     // --- Goal Operations ---
@@ -303,6 +312,7 @@ fun GoalsScreen(
     val filterStatus by vm.filterStatus.collectAsState()
     val filterPriority by vm.filterPriority.collectAsState()
     val pendingUndo by vm.pendingUndo.collectAsState()
+    val selection = rememberSelectionState()
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     val activeFilterCount =
         (if (filterStatus == GoalStatusFilter.TODAS) 0 else 1) +
@@ -310,10 +320,14 @@ fun GoalsScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val undoLabel = stringResource(R.string.action_undo)
-    val undoMessage = pendingUndo?.let { stringResource(R.string.goal_deleted_snackbar, it.goal.title) }
+    val undoMessage = when {
+        pendingUndo.isEmpty() -> null
+        pendingUndo.size == 1 -> stringResource(R.string.goal_deleted_snackbar, pendingUndo.single().goal.title)
+        else -> stringResource(R.string.goals_deleted_snackbar_many, pendingUndo.size)
+    }
 
     LaunchedEffect(pendingUndo) {
-        val pending = pendingUndo ?: return@LaunchedEffect
+        if (pendingUndo.isEmpty()) return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
             message = undoMessage ?: return@LaunchedEffect,
             actionLabel = undoLabel,
@@ -336,20 +350,43 @@ fun GoalsScreen(
         matchesStatus && matchesPriority
     }
 
+    BackHandler(enabled = selection.isActive) { selection.clear() }
+    LaunchedEffect(filteredItems) {
+        selection.retainOnly(filteredItems.map { it.id }.toSet())
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text("Metas de Ahorro") }
-            )
+            if (selection.isActive) {
+                SelectionTopBar(
+                    count = selection.count,
+                    onClose = selection::clear,
+                    onSelectAll = { selection.selectAll(filteredItems.map { it.id }) },
+                    onEdit = if (selection.count == 1) ({
+                        nav.navigate("goals/edit/${selection.selected.first()}")
+                        selection.clear()
+                    }) else null,
+                    onDelete = {
+                        vm.deleteGoalsWithUndo(filteredItems.filter { selection.isSelected(it.id) })
+                        selection.clear()
+                    }
+                )
+            } else {
+                TopAppBar(
+                    title = { Text("Metas de Ahorro") }
+                )
+            }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { nav.navigate("goals/create") },
-                icon = { Icon(Icons.Filled.Add, contentDescription = "Nueva meta") },
-                text = { Text("Nueva meta") }
-            )
+            if (!selection.isActive) {
+                ExtendedFloatingActionButton(
+                    onClick = { nav.navigate("goals/create") },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = "Nueva meta") },
+                    text = { Text("Nueva meta") }
+                )
+            }
         }
     ) { paddingValues ->
         PullToRefreshBox(
@@ -377,7 +414,7 @@ fun GoalsScreen(
                     FilterChip(
                         selected = filterStatus == GoalStatusFilter.TODAS,
                         onClick = { vm.setFilterStatus(GoalStatusFilter.TODAS) },
-                        label = { Text("Todas (${items.size})") }
+                        label = { Text(stringResource(R.string.goals_filter_all_count, items.size)) }
                     )
                     FilterChip(
                         selected = filterStatus == GoalStatusFilter.PENDIENTES,
@@ -389,7 +426,7 @@ fun GoalsScreen(
                         },
                         label = {
                             val count = items.count { it.status != GoalStatus.COMPLETADO }
-                            Text("Pendientes ($count)")
+                            Text(stringResource(R.string.goals_filter_pending_count, count))
                         }
                     )
                     FilterChip(
@@ -402,7 +439,7 @@ fun GoalsScreen(
                         },
                         label = {
                             val count = items.count { it.status == GoalStatus.COMPLETADO }
-                            Text("Completadas ($count)")
+                            Text(stringResource(R.string.goals_filter_completed_count, count))
                         }
                     )
                 }
@@ -424,7 +461,7 @@ fun GoalsScreen(
                             onClick = {
                                 vm.setFilterPriority(if (filterPriority == priority) null else priority)
                             },
-                            label = { Text("Prioridad ${priority.label()}") }
+                            label = { Text(stringResource(R.string.goals_priority_format, priority.label())) }
                         )
                     }
                 }
@@ -469,9 +506,16 @@ fun GoalsScreen(
                                 goal = goal,
                                 currency = currency,
                                 suggestedSavings = vm.getSuggestedMonthlySavings(goal),
-                                onClick = { nav.navigate("goals/${goal.id}") },
+                                onClick = {
+                                    if (selection.isActive) selection.toggle(goal.id)
+                                    else nav.navigate("goals/${goal.id}")
+                                },
                                 onEdit = { nav.navigate("goals/edit/${goal.id}") },
-                                onDelete = { vm.deleteGoalWithUndo(goal) }
+                                onDelete = { vm.deleteGoalWithUndo(goal) },
+                                onLongClick = {
+                                    if (!selection.isSelected(goal.id)) selection.toggle(goal.id)
+                                },
+                                selected = selection.isSelected(goal.id)
                             )
                         }
                     }
@@ -491,7 +535,9 @@ private fun GoalCard(
     suggestedSavings: Long?,
     onClick: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onLongClick: () -> Unit,
+    selected: Boolean
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val isCompleted = goal.status == GoalStatus.COMPLETADO
@@ -502,12 +548,18 @@ private fun GoalCard(
             .fillMaxWidth()
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = { haptics.perform(AppHapticEvent.LongPress) }
+                onLongClick = {
+                    haptics.perform(AppHapticEvent.LongPress)
+                    onLongClick()
+                }
             )
-            .semantics(mergeDescendants = true) {},
+            .semantics(mergeDescendants = true) { this.selected = selected },
         colors = CardDefaults.cardColors(
-            containerColor = if (isCompleted) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-            else MaterialTheme.colorScheme.surface
+            containerColor = when {
+                selected -> MaterialTheme.colorScheme.primaryContainer
+                isCompleted -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                else -> MaterialTheme.colorScheme.surface
+            }
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
@@ -584,7 +636,7 @@ private fun GoalCard(
                     color = goal.priority.containerColor()
                 ) {
                     Text(
-                        text = "Prioridad ${goal.priority.label()}",
+                        text = stringResource(R.string.goals_priority_format, goal.priority.label()),
                         color = goal.priority.color(),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -613,7 +665,7 @@ private fun GoalCard(
                         else ExtendedTheme.warningContainer
                     ) {
                         Text(
-                            text = if (daysLeft >= 0) "$daysLeft días restantes" else "Venció",
+                            text = if (daysLeft >= 0) stringResource(R.string.common_days_left_format, daysLeft) else "Venció",
                             color = if (daysLeft >= 0) ExtendedTheme.onSuccessContainer
                             else ExtendedTheme.onWarningContainer,
                             style = MaterialTheme.typography.labelSmall,
@@ -646,12 +698,16 @@ private fun GoalCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${money(goal.currentAmountCents, currency)} de ${money(goal.targetAmountCents, currency)}",
+                    text = stringResource(
+                        R.string.common_amount_progress_format,
+                        money(goal.currentAmountCents, currency),
+                        money(goal.targetAmountCents, currency)
+                    ),
                     style = MaterialTheme.typography.bodyMedium.withTabularFigures(),
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "$percentInt%",
+                    text = stringResource(R.string.common_percent_format, percentInt),
                     style = MaterialTheme.typography.labelLarge,
                     color = if (isCompleted) ExtendedTheme.success else MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
@@ -679,7 +735,10 @@ private fun GoalCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Sugerido: ${money(suggestedSavings, currency)} / mes",
+                        text = stringResource(
+                            R.string.goals_suggested_saving_labeled,
+                            money(suggestedSavings, currency)
+                        ),
                         style = MaterialTheme.typography.labelSmall.withTabularFigures(),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fontWeight = FontWeight.Medium
@@ -746,6 +805,8 @@ fun GoalDetailScreen(
     val isCompleted = currentGoal.status == GoalStatus.COMPLETADO
     val suggestedSavings = vm.getSuggestedMonthlySavings(currentGoal)
     val undoMessage = stringResource(R.string.goal_deleted_snackbar, currentGoal.title)
+    val depositMessageFormat = stringResource(R.string.goals_deposit_registered_format)
+    val withdrawalMessageFormat = stringResource(R.string.goals_withdrawal_registered_format)
 
     fun deleteGoalWithUndo() {
         if (deletionPending) return
@@ -839,7 +900,7 @@ fun GoalDetailScreen(
                             color = currentGoal.priority.containerColor()
                         ) {
                             Text(
-                                text = "Prioridad ${currentGoal.priority.label()}",
+                                text = stringResource(R.string.goals_priority_format, currentGoal.priority.label()),
                                 color = currentGoal.priority.color(),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
@@ -874,7 +935,15 @@ fun GoalDetailScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Fecha objetivo: ${formatEpochDay(currentGoal.targetDateEpochDay)} (${if (daysLeft >= 0) "$daysLeft días faltantes" else "Venció"})",
+                                text = stringResource(
+                                    R.string.goals_target_date_summary,
+                                    formatEpochDay(currentGoal.targetDateEpochDay),
+                                    if (daysLeft >= 0) {
+                                        stringResource(R.string.goals_days_remaining_detail, daysLeft)
+                                    } else {
+                                        stringResource(R.string.goals_expired)
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -903,7 +972,7 @@ fun GoalDetailScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "$percentInt%",
+                            text = stringResource(R.string.common_percent_format, percentInt),
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (isCompleted) ExtendedTheme.success else MaterialTheme.colorScheme.primary
@@ -989,13 +1058,16 @@ fun GoalDetailScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "${money(suggestedSavings, currency)} / mes",
+                                text = stringResource(
+                                    R.string.goals_suggested_saving_month,
+                                    money(suggestedSavings, currency)
+                                ),
                                 style = MaterialTheme.typography.titleLarge.withTabularFigures(),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "Faltan $daysLeft días (~$monthsApprox meses) para alcanzar tu meta.",
+                                text = stringResource(R.string.goals_days_to_target_format, daysLeft, monthsApprox),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                             )
@@ -1078,7 +1150,7 @@ fun GoalDetailScreen(
             // --- Tabla de Movimientos de Ahorro ---
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Movimientos de ahorro (${movements.size})",
+                text = stringResource(R.string.goals_movement_count, movements.size),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -1190,9 +1262,12 @@ fun GoalDetailScreen(
             onConfirm = { amountCents, note ->
                 vm.addSavingsMovement(currentGoal.id, amountCents, note.ifBlank { "Abono a meta" })
                 showDepositDialog = false
-                coroutineScope.launch {
-                    snackbarHostState.showSnackbar("Abono de ${money(amountCents, currency)} registrado")
-                }
+                val message = String.format(
+                    Locale.getDefault(),
+                    depositMessageFormat,
+                    money(amountCents, currency)
+                )
+                coroutineScope.launch { snackbarHostState.showSnackbar(message) }
             }
         )
     }
@@ -1208,9 +1283,12 @@ fun GoalDetailScreen(
             onConfirm = { amountCents, note ->
                 vm.addSavingsMovement(currentGoal.id, -amountCents, note.ifBlank { "Retiro de meta" })
                 showWithdrawDialog = false
-                coroutineScope.launch {
-                    snackbarHostState.showSnackbar("Retiro de ${money(amountCents, currency)} registrado")
-                }
+                val message = String.format(
+                    Locale.getDefault(),
+                    withdrawalMessageFormat,
+                    money(amountCents, currency)
+                )
+                coroutineScope.launch { snackbarHostState.showSnackbar(message) }
             }
         )
     }
@@ -1225,7 +1303,10 @@ fun GoalDetailScreen(
             text = {
                 Column {
                     Text(
-                        "Se creará un gasto vinculado por ${money(expenseAmount, currency)} en tu sección de Gastos y la meta quedará marcada como COMPLETADA.",
+                        stringResource(
+                            R.string.goals_buy_confirm_body_format,
+                            money(expenseAmount, currency)
+                        ),
                         style = MaterialTheme.typography.bodyMedium.withTabularFigures()
                     )
                 }
@@ -1315,7 +1396,10 @@ private fun SavingsMovementDialog(
 
                 if (maxAmountCents != null) {
                     Text(
-                        text = "Disponible para retirar: ${money(maxAmountCents, currency)}",
+                        text = stringResource(
+                            R.string.goals_available_to_withdraw_format,
+                            money(maxAmountCents, currency)
+                        ),
                         style = MaterialTheme.typography.labelSmall.withTabularFigures(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1637,7 +1721,10 @@ fun AddEditGoalScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 targetDate?.let {
-                                    "${it.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.getDefault()))}"
+                                    stringResource(
+                                        R.string.goals_date_display_format,
+                                        it.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.getDefault()))
+                                    )
                                 } ?: "Seleccionar fecha"
                             )
                         }

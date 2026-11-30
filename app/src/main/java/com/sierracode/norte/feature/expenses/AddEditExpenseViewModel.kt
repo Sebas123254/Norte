@@ -20,6 +20,8 @@ import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 
+enum class ExpenseFormError { AMOUNT_REQUIRED, AMOUNT_TOO_LARGE, CATEGORY_NAME_REQUIRED }
+
 @HiltViewModel
 class AddEditExpenseViewModel @Inject constructor(
     private val repo: ExpenseRepository,
@@ -47,7 +49,7 @@ class AddEditExpenseViewModel @Inject constructor(
     var showAdvanced by mutableStateOf(false); private set
 
     // ---- Feedback ----
-    var error by mutableStateOf<String?>(null); private set
+    var error by mutableStateOf<ExpenseFormError?>(null); private set
     var duplicateWarning by mutableStateOf<List<Expense>?>(null); private set
     var savedEvent by mutableStateOf(false); private set
 
@@ -146,12 +148,11 @@ class AddEditExpenseViewModel @Inject constructor(
         savedEvent = true
     }
 
-    private fun validate(cents: Long?): String? = when {
-        cents == null || cents <= 0L -> "Ingresa un monto mayor a 0"
-        cents > MAX_AMOUNT_CENTS ->
-            "El monto excede el máximo permitido (${formatMoney(MAX_AMOUNT_CENTS)})"
+    private fun validate(cents: Long?): ExpenseFormError? = when {
+        cents == null || cents <= 0L -> ExpenseFormError.AMOUNT_REQUIRED
+        cents > MAX_AMOUNT_CENTS -> ExpenseFormError.AMOUNT_TOO_LARGE
         category == ExpenseCategory.OTROS && customCategoryName.isBlank() ->
-            "Escribe el nombre de la categoría"
+            ExpenseFormError.CATEGORY_NAME_REQUIRED
         else -> null
     }
 

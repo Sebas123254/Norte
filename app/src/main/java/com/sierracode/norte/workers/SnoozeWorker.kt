@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.sierracode.norte.R
 import com.sierracode.norte.data.local.repository.DocumentRepository
 import com.sierracode.norte.util.NotificationUtils
 import dagger.assisted.Assisted
@@ -52,12 +53,12 @@ class SnoozeWorker @AssistedInject constructor(
         val message: String
         if (dueItems.size == 1) {
             val (doc, days) = dueItems.first()
-            title = ReminderSupport.title(days)
-            message = ReminderSupport.body(doc.name, days)
+            title = ReminderSupport.title(applicationContext, days)
+            message = ReminderSupport.body(applicationContext, doc.name, days)
         } else {
-            title = "${dueItems.size} documentos por vencer"
+            title = applicationContext.getString(R.string.reminder_summary_title, dueItems.size)
             message = dueItems.joinToString("\n") { (doc, days) ->
-                "• ${ReminderSupport.body(doc.name, days)}"
+                "• ${ReminderSupport.body(applicationContext, doc.name, days)}"
             }
         }
 

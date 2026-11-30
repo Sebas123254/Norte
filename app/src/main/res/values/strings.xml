@@ -85,6 +85,8 @@
     <string name="documents_scanner_default_owner">Yo</string>
     <string name="documents_scanner_default_category">Otros</string>
     <string name="documents_scanner_default_name">Documento escaneado</string>
+    <string name="documents_scanner_name_label">Nombre del documento</string>
+    <string name="documents_scanner_dialog_title">Guardar documento escaneado</string>
     <string name="documents_scanner_save_button">Guardar documento</string>
     <string name="documents_list_title">Documentos</string>
 
@@ -136,6 +138,7 @@
     <string name="debts_delete_dialog_title">¿Eliminar deuda?</string>
     <string name="debts_delete_dialog_message">Se eliminará el registro de la deuda con \"%1$s\". Esta acción no se puede deshacer.</string>
     <string name="debts_dialog_add_title">Nueva Deuda</string>
+    <string name="debts_dialog_edit_title">Editar deuda</string>
     <string name="debts_field_creditor_label">Acreedor / Banco *</string>
     <string name="debts_field_creditor_placeholder">Ej. BBVA, Liverpool</string>
     <string name="debts_field_concept_label">Concepto</string>
@@ -180,6 +183,16 @@
     <string name="debts_plan_salary_too_large">El sueldo excede el máximo que se puede calcular al mes.</string>
     <string name="debts_plan_budget_invalid">Ingresa un presupuesto mensual válido mayor a cero.</string>
     <string name="debts_plan_calculation_error">No se pudo calcular el plan de pago.</string>
+    <string name="goals_load_error">No se pudieron cargar las metas.</string>
+    <string name="expenses_load_error">No se pudieron cargar los movimientos.</string>
+    <string name="documents_load_error">No se pudieron cargar los documentos.</string>
+    <string name="document_load_error">No se pudo cargar el documento.</string>
+    <string name="dashboard_month_summary_load_error">No se pudo cargar el resumen del mes.</string>
+    <string name="dashboard_expiring_documents_load_error">No se pudieron cargar los documentos por vencer.</string>
+    <string name="dashboard_nearest_goal_load_error">No se pudo cargar la meta más próxima.</string>
+    <string name="dashboard_debt_summary_load_error">No se pudo cargar el resumen de deudas.</string>
+    <string name="debts_total_load_error">No se pudo cargar el total de deudas.</string>
+    <string name="debts_load_error">No se pudieron cargar las deudas.</string>
     <string name="tooltip_total_debt">Suma de todos los saldos pendientes de tus deudas activas.</string>
     <string name="tooltip_payment_plan">Bola de nieve prioriza el saldo más bajo; Avalancha, la tasa de interés más alta.</string>
     <string name="debts_dialog_payment_title">Abonar a %1$s</string>
@@ -192,6 +205,16 @@
     <!-- Canales de notificación -->
     <string name="channel_name_documentos">Documentos</string>
     <string name="channel_description_documentos">Recordatorios de vencimiento de documentos</string>
+
+    <!-- Recordatorios de vencimiento -->
+    <string name="reminder_title_today">⚠️ VENCIMIENTO HOY</string>
+    <string name="reminder_title_tomorrow">📅 Documento vence mañana</string>
+    <string name="reminder_title_soon">📋 Documento por vencer pronto</string>
+    <string name="reminder_title_default">🔔 Recordatorio de documento</string>
+    <string name="reminder_body_today">%1$s vence HOY</string>
+    <string name="reminder_body_tomorrow">%1$s vence mañana</string>
+    <string name="reminder_body_days">%1$s vence en %2$d días</string>
+    <string name="reminder_summary_title">%1$d documentos por vencer</string>
 
     <!-- Mensajes de notificación -->
     <string name="notification_title_initial_setup">📄 Vencimientos de Documentos Activados</string>
@@ -219,6 +242,9 @@
     <string name="settings_currency_current">Moneda actual: %1$s</string>
     <string name="settings_reminders_section">Avisos y Recordatorios</string>
     <string name="settings_reminders_desc">Anticipación por defecto para alertas de vencimiento de documentos</string>
+    <string name="settings_app_lock_title">Bloqueo de la app</string>
+    <string name="settings_app_lock_desc">Pide huella, rostro o PIN del teléfono al abrir Norte.</string>
+    <string name="app_lock_unavailable">Configura un bloqueo de pantalla en tu teléfono para usar esta opción.</string>
     <string name="settings_reminders_days_format">%1$d días de anticipación</string>
     <string name="settings_reminders_days_dialog_title">Días de anticipación</string>
     <string name="settings_reminders_days_label">Días</string>
@@ -286,7 +312,9 @@
     <string name="action_undo">Deshacer</string>
     <string name="expense_deleted_snackbar">Movimiento eliminado</string>
     <string name="goal_deleted_snackbar">Meta «%1$s» eliminada</string>
+    <string name="goals_deleted_snackbar_many">%1$d metas eliminadas</string>
     <string name="debt_deleted_snackbar">Deuda de %1$s eliminada</string>
+    <string name="debts_deleted_snackbar_many">%1$d deudas eliminadas</string>
     <string name="documents_name_required">El nombre del documento es obligatorio</string>
     <string name="debts_creditor_required">Escribe el nombre del acreedor</string>
     <string name="amount_positive_required">Ingresa un monto válido mayor a 0</string>
@@ -308,4 +336,60 @@
     <string name="dashboard_salary_delete_content_description">Eliminar sueldo %1$s</string>
     <string name="dashboard_salary_delete_title">Eliminar sueldo</string>
     <string name="dashboard_salary_delete_message">¿Eliminar «%1$s» de los ingresos estimados?</string>
+    <!-- Formatted UI text -->
+    <string name="common_percent_format">%1$d%%</string>
+    <string name="common_amount_progress_format">%1$s de %2$s</string>
+    <string name="common_days_left_format">%1$d días restantes</string>
+
+    <string name="goals_filter_all_count">Todas (%1$d)</string>
+    <string name="goals_filter_pending_count">Pendientes (%1$d)</string>
+    <string name="goals_filter_completed_count">Completadas (%1$d)</string>
+    <string name="goals_priority_format">Prioridad %1$s</string>
+    <string name="goals_suggested_saving_labeled">Sugerido: %1$s / mes</string>
+    <string name="goals_target_date_summary">Fecha objetivo: %1$s (%2$s)</string>
+    <string name="goals_days_remaining_detail">%1$d días faltantes</string>
+    <string name="goals_expired">Venció</string>
+    <string name="goals_suggested_saving_month">%1$s / mes</string>
+    <string name="goals_days_to_target_format">Faltan %1$d días (~%2$s meses) para alcanzar tu meta.</string>
+    <string name="goals_movement_count">Movimientos de ahorro (%1$d)</string>
+    <string name="goals_deposit_registered_format">Abono de %1$s registrado</string>
+    <string name="goals_withdrawal_registered_format">Retiro de %1$s registrado</string>
+    <string name="goals_buy_confirm_body_format">Se creará un gasto vinculado por %1$s en tu sección de Gastos y la meta quedará marcada como COMPLETADA.</string>
+    <string name="goals_available_to_withdraw_format">Disponible para retirar: %1$s</string>
+    <string name="goals_date_display_format">%1$s</string>
+
+    <string name="dashboard_expires_in_days">Vence en %1$d d</string>
+    <string name="dashboard_owner_category_format">%1$s · %2$s</string>
+
+    <string name="stats_total_spent_period_format">%1$s (%2$s)</string>
+    <string name="stats_comparison_decrease_format">-%1$s vs %2$s</string>
+    <string name="stats_comparison_increase_format">+%1$s vs %2$s</string>
+    <string name="stats_comparison_same_format">Igual a %1$s</string>
+    <string name="stats_comparison_spent_less">Gastaste %1$s menos que el mes anterior.</string>
+    <string name="stats_comparison_spent_more">Gastaste %1$s más que el mes anterior.</string>
+    <string name="stats_previous_month_format">%1$s (anterior)</string>
+    <string name="stats_chart_month_expense_format">%1$s: %2$s.</string>
+    <string name="stats_chart_max_month_format">Mes con mayor gasto: %1$s con %2$s.</string>
+    <string name="stats_max_amount_format">Máximo en el período: %1$s</string>
+    <string name="stats_empty_months_amount_format">Meses vacíos = %1$s</string>
+    <string name="stats_chart_category_format">%1$s: %2$s, %3$s.</string>
+    <string name="stats_category_count_format">%1$d\ncat.</string>
+
+    <string name="expenses_card_category_date_format">%1$s · %2$s</string>
+    <string name="expense_error_amount_required">Ingresa un monto mayor a 0</string>
+    <string name="expense_error_amount_too_large">El monto excede el máximo permitido (%1$s)</string>
+    <string name="expense_error_category_required">Escribe el nombre de la categoría</string>
+    <string name="app_lock_prompt_title">Desbloquear Norte</string>
+    <string name="app_lock_button">Desbloquear</string>
+    <string name="document_form_edit_title">Editar documento</string>
+    <string name="action_save_changes">Guardar cambios</string>
+    <string name="action_edit">Editar</string>
+    <string name="selection_count">%1$d seleccionados</string>
+    <string name="selection_close">Cancelar selección</string>
+    <string name="selection_select_all">Seleccionar todo</string>
+    <string name="selection_edit">Editar</string>
+    <string name="selection_delete">Eliminar</string>
+    <string name="selection_delete_title">¿Eliminar %1$d elementos?</string>
+    <string name="selection_delete_message">Esta acción no se puede deshacer.</string>
+    <string name="expenses_deleted_snackbar_many">%1$d movimientos eliminados</string>
 </resources>

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.TableChart
@@ -44,6 +45,7 @@ import com.sierracode.norte.data.backup.BackupManager
 import com.sierracode.norte.data.settings.AppSettings
 import com.sierracode.norte.data.settings.AppThemeConfig
 import com.sierracode.norte.data.settings.SettingsStore
+import com.sierracode.norte.util.canUseAppLock
 import com.sierracode.norte.util.money
 import com.sierracode.norte.util.sanitizeDecimalInput
 import com.sierracode.norte.util.withTabularFigures
@@ -81,6 +83,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setReminderDays(days: Int) = viewModelScope.launch {
         settingsStore.setDefaultReminderDays(days)
+    }
+
+    fun setAppLock(enabled: Boolean) = viewModelScope.launch {
+        settingsStore.setAppLockEnabled(enabled)
     }
 
     fun convertCurrency(newCurrency: String, rate: Double, onFinished: () -> Unit) = viewModelScope.launch {
@@ -159,6 +165,7 @@ fun SettingsScreen(
     vm: SettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val appLockAvailable = canUseAppLock(context)
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -348,6 +355,42 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_app_lock_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_app_lock_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.appLockEnabled,
+                            enabled = appLockAvailable,
+                            onCheckedChange = vm::setAppLock
+                        )
+                    }
+                    if (!appLockAvailable) {
+                        Text(
+                            text = stringResource(R.string.app_lock_unavailable),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 

@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.Norte" parent="android:Theme.Material.NoActionBar" />
+</resources>

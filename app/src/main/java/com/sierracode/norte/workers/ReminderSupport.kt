@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import com.sierracode.norte.MainActivity
+import com.sierracode.norte.R
 
 object ReminderSupport {
     const val CHANNEL_ID = "com.sierracode.norte.documents_channel"
@@ -11,17 +12,17 @@ object ReminderSupport {
     const val EXTRA_DOCUMENT_IDS = "documentIds"
     const val ACTION_POSTPONE = "com.sierracode.norte.action.POSTPONE_REMINDER"
 
-    fun title(daysUntilExpiry: Int): String = when {
-        daysUntilExpiry == 0 -> "⚠️ VENCIMIENTO HOY"
-        daysUntilExpiry == 1 -> "📅 Documento vence mañana"
-        daysUntilExpiry in 2..7 -> "📋 Documento por vencer pronto"
-        else -> "🔔 Recordatorio de documento"
+    fun title(context: Context, daysUntilExpiry: Int): String = when {
+        daysUntilExpiry == 0 -> context.getString(R.string.reminder_title_today)
+        daysUntilExpiry == 1 -> context.getString(R.string.reminder_title_tomorrow)
+        daysUntilExpiry in 2..7 -> context.getString(R.string.reminder_title_soon)
+        else -> context.getString(R.string.reminder_title_default)
     }
 
-    fun body(name: String, daysUntilExpiry: Int): String = when {
-        daysUntilExpiry == 0 -> "$name vence HOY"
-        daysUntilExpiry == 1 -> "$name vence mañana"
-        else -> "$name vence en $daysUntilExpiry días"
+    fun body(context: Context, name: String, days: Int): String = when {
+        days == 0 -> context.getString(R.string.reminder_body_today, name)
+        days == 1 -> context.getString(R.string.reminder_body_tomorrow, name)
+        else -> context.getString(R.string.reminder_body_days, name, days)
     }
 
     fun viewPendingIntent(context: Context, documentIds: List<String>): PendingIntent {

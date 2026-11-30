@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.sierracode.norte.R
 import com.sierracode.norte.data.local.entity.Document
 import com.sierracode.norte.data.local.repository.DocumentRepository
 import com.sierracode.norte.util.NotificationUtils
@@ -66,8 +67,8 @@ class ReminderWorker @AssistedInject constructor(
             // No repetir el mismo hito ya notificado
             if (doc.lastNotifiedHito == daysUntilExpiry) continue
 
-            val title = ReminderSupport.title(daysUntilExpiry)
-            val body = ReminderSupport.body(doc.name, daysUntilExpiry)
+            val title = ReminderSupport.title(applicationContext, daysUntilExpiry)
+            val body = ReminderSupport.body(applicationContext, doc.name, daysUntilExpiry)
 
             dueItems.add(DueItem(doc, title, body, daysUntilExpiry))
         }
@@ -89,7 +90,7 @@ class ReminderWorker @AssistedInject constructor(
                 ReminderSupport.postponePendingIntent(applicationContext, ids)
             )
         } else {
-            val summaryTitle = "${dueItems.size} documentos por vencer"
+            val summaryTitle = applicationContext.getString(R.string.reminder_summary_title, dueItems.size)
             val summaryBody = dueItems.joinToString("\n") { "• ${it.body}" }
             NotificationUtils.showNotification(
                 applicationContext,

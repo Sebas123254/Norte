@@ -183,7 +183,11 @@ private fun PeriodSummaryCard(
                 StatisticsPeriod.ALL -> stringResource(R.string.stats_period_all)
             }
             Text(
-                text = "${stringResource(R.string.stats_total_spent_period)} ($periodText)",
+                text = stringResource(
+                    R.string.stats_total_spent_period_format,
+                    stringResource(R.string.stats_total_spent_period),
+                    periodText
+                ),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
@@ -261,9 +265,9 @@ private fun MonthComparisonCard(
                 ) {
                     val percentStr = String.format(Locale.US, "%.1f%%", abs(comparison.percentChange))
                     val label = when {
-                        isDecrease -> "-$percentStr vs $prevMonthName"
-                        isIncrease -> "+$percentStr vs $prevMonthName"
-                        else -> "Igual a $prevMonthName"
+                        isDecrease -> stringResource(R.string.stats_comparison_decrease_format, percentStr, prevMonthName)
+                        isIncrease -> stringResource(R.string.stats_comparison_increase_format, percentStr, prevMonthName)
+                        else -> stringResource(R.string.stats_comparison_same_format, prevMonthName)
                     }
                     Text(
                         text = label,
@@ -286,8 +290,8 @@ private fun MonthComparisonCard(
                 )
                 val diffMoney = money(abs(comparison.diffCents), currency)
                 val summaryText = when {
-                    isDecrease -> "Gastaste $diffMoney menos que el mes anterior."
-                    isIncrease -> "Gastaste $diffMoney más que el mes anterior."
+                    isDecrease -> stringResource(R.string.stats_comparison_spent_less, diffMoney)
+                    isIncrease -> stringResource(R.string.stats_comparison_spent_more, diffMoney)
                     else -> "Mismo gasto registrado que el mes anterior."
                 }
                 Text(
@@ -307,7 +311,7 @@ private fun MonthComparisonCard(
                     modifier = Modifier.semantics(mergeDescendants = true) {}
                 ) {
                     Text(
-                        text = "$prevMonthName (anterior)",
+                        text = stringResource(R.string.stats_previous_month_format, prevMonthName),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -350,18 +354,23 @@ private fun MonthlyExpensesBarChartCard(
     val maxAmount = monthlyExpenses.maxOfOrNull { it.amountCents } ?: 0L
 
     // Descripción accesible para lectores de pantalla
+    val monthlyExpenseDescriptions = monthlyExpenses.map { item ->
+        stringResource(R.string.stats_chart_month_expense_format, item.fullLabel, money(item.amountCents, currency))
+    }
+    val maxMonth = monthlyExpenses.maxByOrNull { it.amountCents }
+    val maxMonthDescription = maxMonth
+        ?.takeIf { it.amountCents > 0L }
+        ?.let { stringResource(R.string.stats_chart_max_month_format, it.fullLabel, money(it.amountCents, currency)) }
     val chartContentDescription = buildString {
         append("Gráfica de barras de gasto mensual. ")
         if (monthlyExpenses.isEmpty() || (maxAmount == 0L)) {
             append("Sin gastos registrados en el período seleccionado.")
         } else {
-            monthlyExpenses.forEach { item ->
-                append("${item.fullLabel}: ${money(item.amountCents, currency)}. ")
+            monthlyExpenseDescriptions.forEach { description ->
+                append(description)
+                append(" ")
             }
-            val maxMonth = monthlyExpenses.maxByOrNull { it.amountCents }
-            if (maxMonth != null && (maxMonth.amountCents > 0L)) {
-                append("Mes con mayor gasto: ${maxMonth.fullLabel} con ${money(maxMonth.amountCents, currency)}.")
-            }
+            if (maxMonthDescription != null) append(maxMonthDescription)
         }
     }
 
@@ -381,9 +390,9 @@ private fun MonthlyExpensesBarChartCard(
             )
             Text(
                 text = if (maxAmount > 0L) {
-                    "Máximo en el período: ${money(maxAmount, currency)}"
+                    stringResource(R.string.stats_max_amount_format, money(maxAmount, currency))
                 } else {
-                    "Meses vacíos = ${money(0L, currency)}"
+                    stringResource(R.string.stats_empty_months_amount_format, money(0L, currency))
                 },
                 style = MaterialTheme.typography.labelSmall.withTabularFigures(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -488,13 +497,23 @@ private fun CategoryDistributionCard(
     distribution: List<CategoryDistributionItem>,
     currency: String
 ) {
+    val labels = distribution.map { it.customName ?: it.category.label() }
+    val categoryDescriptions = distribution.mapIndexed { index, item ->
+        stringResource(
+            R.string.stats_chart_category_format,
+            labels[index],
+            item.percentageFormatted,
+            money(item.amountCents, currency)
+        )
+    }
     val cardContentDescription = buildString {
         append("Gráfica circular de distribución de gastos por categoría. ")
         if (distribution.isEmpty()) {
             append("Sin gastos registrados en el período.")
         } else {
-            distribution.forEach { item ->
-                append("${item.category.name}: ${item.percentageFormatted}, ${money(item.amountCents, currency)}. ")
+            categoryDescriptions.forEach { description ->
+                append(description)
+                append(" ")
             }
         }
     }
@@ -581,7 +600,7 @@ private fun CategoryDistributionCard(
 
                         // Centro de la dona
                         Text(
-                            text = "${distribution.size}\ncat.",
+                            text = stringResource(R.string.stats_category_count_format, distribution.size),
                             textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
@@ -633,7 +652,7 @@ private fun CategoryLegendRow(
             tint = color
         )
         Text(
-            text = item.category.label(),
+            text = item.customName ?: item.category.label(),
             style = MaterialTheme.typography.bodySmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

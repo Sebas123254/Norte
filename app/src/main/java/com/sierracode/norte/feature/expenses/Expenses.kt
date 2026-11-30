@@ -1,5 +1,6 @@
 package com.sierracode.norte.feature.expenses
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -20,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,6 +38,8 @@ import com.sierracode.norte.data.local.entity.ExpenseCategory
 import com.sierracode.norte.data.local.entity.TransactionType
 import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.components.FilterPanelToggle
+import com.sierracode.norte.ui.components.SelectionTopBar
+import com.sierracode.norte.ui.components.rememberSelectionState
 import com.sierracode.norte.ui.components.UiStateErrorContent
 import com.sierracode.norte.ui.components.UiStateLoadingCards
 import com.sierracode.norte.ui.theme.ExtendedTheme
@@ -59,6 +63,7 @@ fun ExpensesScreen(
     val baseCurrency by vm.baseCurrency.collectAsState()
     val isRefreshing by vm.isRefreshing.collectAsState()
     val pendingUndo by vm.pendingUndo.collectAsState()
+    val selection = rememberSelectionState()
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     val activeFilterCount = listOf(
         monthFilter !is MonthFilter.All,
@@ -68,12 +73,21 @@ fun ExpensesScreen(
 
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val undoMessage = stringResource(R.string.expense_deleted_snackbar)
+    val undoMessage = if (pendingUndo.size == 1) {
+        stringResource(R.string.expense_deleted_snackbar)
+    } else {
+        stringResource(R.string.expenses_deleted_snackbar_many, pendingUndo.size)
+    }
     val undoLabel = stringResource(R.string.action_undo)
+
+    BackHandler(enabled = selection.isActive) { selection.clear() }
+    LaunchedEffect(items) {
+        selection.retainOnly(items.map { it.id }.toSet())
+    }
 
     // Mostrar snackbar con "Deshacer"
     LaunchedEffect(pendingUndo) {
-        val pending = pendingUndo ?: return@LaunchedEffect
+        if (pendingUndo.isEmpty()) return@LaunchedEffect
         val result = snackbarHost.showSnackbar(
             message = undoMessage,
             actionLabel = undoLabel,
@@ -87,30 +101,48 @@ fun ExpensesScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHost) },
         topBar = {
-            TopAppBar(
-                title = { Text("Gastos") },
-                actions = {
-                    IconButton(onClick = { nav.navigate(com.sierracode.norte.ui.Route.Statistics.route) }) {
-                        Icon(Icons.Filled.BarChart, contentDescription = "Estadísticas")
+            if (selection.isActive) {
+                SelectionTopBar(
+                    count = selection.count,
+                    onClose = selection::clear,
+                    onSelectAll = { selection.selectAll(items.map { it.id }) },
+                    onEdit = if (selection.count == 1) ({
+                        nav.navigate("expenses/edit/${selection.selected.first()}")
+                        selection.clear()
+                    }) else null,
+                    onDelete = {
+                        vm.deleteManyWithUndo(items.filter { selection.isSelected(it.id) })
+                        selection.clear()
                     }
-                    totals?.let { value ->
-                        Text(
-                            text = formatMoney(value.balance, baseCurrency),
-                            style = MaterialTheme.typography.titleSmall.withTabularFigures(),
-                            color = if (value.balance >= 0) ExtendedTheme.success else MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(end = 16.dp)
-                        )
+                )
+            } else {
+                TopAppBar(
+                    title = { Text("Gastos") },
+                    actions = {
+                        IconButton(onClick = { nav.navigate(com.sierracode.norte.ui.Route.Statistics.route) }) {
+                            Icon(Icons.Filled.BarChart, contentDescription = "Estadísticas")
+                        }
+                        totals?.let { value ->
+                            Text(
+                                text = formatMoney(value.balance, baseCurrency),
+                                style = MaterialTheme.typography.titleSmall.withTabularFigures(),
+                                color = if (value.balance >= 0) ExtendedTheme.success else MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(end = 16.dp)
+                            )
+                        }
                     }
-                }
-            )
+                )
+            }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { nav.navigate("expenses/add") },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("Nuevo") }
-            )
+            if (!selection.isActive) {
+                ExtendedFloatingActionButton(
+                    onClick = { nav.navigate("expenses/add") },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("Nuevo") }
+                )
+            }
         }
     ) { padding ->
         PullToRefreshBox(
@@ -219,7 +251,14 @@ fun ExpensesScreen(
                             ExpenseRow(
                                 expense = exp,
                                 currency = baseCurrency,
-                                onClick = { nav.navigate("expenses/edit/${exp.id}") },
+                                onClick = {
+                                    if (selection.isActive) selection.toggle(exp.id)
+                                    else nav.navigate("expenses/edit/${exp.id}")
+                                },
+                                selected = selection.isSelected(exp.id),
+                                onLongClick = {
+                                    if (!selection.isSelected(exp.id)) selection.toggle(exp.id)
+                                },
                                 onDelete = { vm.deleteWithUndo(exp) }
                             )
                         }
@@ -296,6 +335,8 @@ private fun ExpenseRow(
     expense: Expense,
     currency: String,
     onClick: () -> Unit,
+    selected: Boolean,
+    onLongClick: () -> Unit,
     onDelete: () -> Unit
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
@@ -307,9 +348,17 @@ private fun ExpenseRow(
             .fillMaxWidth()
             .combinedClickable(
                 onClick = onClick,
-                onLongClick = { haptics.perform(AppHapticEvent.LongPress) }
+                onLongClick = {
+                    haptics.perform(AppHapticEvent.LongPress)
+                    onLongClick()
+                }
             )
-            .semantics(mergeDescendants = true) {}
+            .semantics(mergeDescendants = true) { this.selected = selected },
+        colors = if (selected) {
+            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        } else {
+            CardDefaults.cardColors()
+        }
     ) {
         Row(
             Modifier
@@ -334,7 +383,11 @@ private fun ExpenseRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "${expense.displayCategory} · ${LocalDate.ofEpochDay(expense.dateEpochDay)}",
+                    stringResource(
+                        R.string.expenses_card_category_date_format,
+                        expense.displayCategory,
+                        LocalDate.ofEpochDay(expense.dateEpochDay)
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

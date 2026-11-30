@@ -50,6 +50,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -67,51 +68,80 @@ class DocumentFormViewModel @Inject constructor(
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
+    suspend fun load(id: String): Document? = repo.getById(id)
+
     fun save(
+        id: String?,
         name: String, category: String, owner: String, type: DocumentType,
         issue: LocalDate?, expiry: LocalDate?, notes: String, fileUri: String?,
         onDone: () -> Unit
     ) = viewModelScope.launch {
-        val lead = settingsStore.settings.first().defaultReminderDays
-        val savedFileUri = fileUri?.let { originalFileUri ->
-            try {
-                withContext(Dispatchers.IO) {
-                    val uri = Uri.parse(originalFileUri)
-                    val mime = context.contentResolver.getType(uri)
-                    val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
-                    val dir = File(context.filesDir, "attachments").apply { mkdirs() }
-                    val dest = File(dir, "doc_${UUID.randomUUID()}.$ext")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        dest.outputStream().use { input.copyTo(it) }
-                    } ?: throw IOException("No se pudo abrir el archivo adjunto")
-                    Uri.fromFile(dest).toString()
+        val existing = id?.let { repo.getById(it) }
+        if (id != null && existing == null) return@launch
+
+        val lead = existing?.reminderLeadDays ?: settingsStore.settings.first().defaultReminderDays
+        val savedFileUri = if (existing != null && fileUri == existing.fileUri) {
+            fileUri
+        } else {
+            fileUri?.let { originalFileUri ->
+                try {
+                    withContext(Dispatchers.IO) {
+                        val uri = Uri.parse(originalFileUri)
+                        val mime = context.contentResolver.getType(uri)
+                        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+                        val dir = File(context.filesDir, "attachments").apply { mkdirs() }
+                        val dest = File(dir, "doc_${UUID.randomUUID()}.$ext")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            dest.outputStream().use { input.copyTo(it) }
+                        } ?: throw IOException("No se pudo abrir el archivo adjunto")
+                        Uri.fromFile(dest).toString()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    originalFileUri
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                originalFileUri
             }
         }
-        repo.upsert(
+        val expiryDateEpochDay = expiry?.toEpochDay()
+        val document = if (existing != null) {
+            existing.copy(
+                ownerName = owner.ifBlank { "Yo" },
+                category = category.ifBlank { "Otros" },
+                name = name.trim(),
+                documentType = type,
+                issueDateEpochDay = issue?.toEpochDay(),
+                expiryDateEpochDay = expiryDateEpochDay,
+                fileUri = savedFileUri,
+                notes = notes.ifBlank { null },
+                lastNotifiedHito = if (expiryDateEpochDay != existing.expiryDateEpochDay) null
+                else existing.lastNotifiedHito
+            )
+        } else {
             Document(
                 ownerName = owner.ifBlank { "Yo" },
                 category = category.ifBlank { "Otros" },
                 name = name.trim(),
                 documentType = type,
                 issueDateEpochDay = issue?.toEpochDay(),
-                expiryDateEpochDay = expiry?.toEpochDay(),
+                expiryDateEpochDay = expiryDateEpochDay,
                 reminderLeadDays = lead,
                 fileUri = savedFileUri,
                 notes = notes.ifBlank { null }
             )
-        )
+        }
+        repo.upsert(document)
         onDone()
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewModel()) {
+fun DocumentFormScreen(
+    nav: NavController,
+    documentId: String? = null,
+    vm: DocumentFormViewModel = hiltViewModel()
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = rememberAppHaptics()
 
@@ -124,8 +154,25 @@ fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewM
     var issueEpoch by rememberSaveable { mutableStateOf<Long?>(null) }
     var expiryEpoch by rememberSaveable { mutableStateOf<Long?>(null) }
     var fileUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var loaded by rememberSaveable { mutableStateOf(false) }
     var typeMenu by rememberSaveable { mutableStateOf(false) }
     var nameSubmitted by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(documentId) {
+        if (documentId != null && !loaded) {
+            vm.load(documentId)?.let { document ->
+                name = document.name
+                category = document.category
+                owner = document.ownerName
+                notes = document.notes.orEmpty()
+                typeName = document.documentType.name
+                issueEpoch = document.issueDateEpochDay
+                expiryEpoch = document.expiryDateEpochDay
+                fileUri = document.fileUri
+            }
+            loaded = true
+        }
+    }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -141,7 +188,12 @@ fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewM
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Nuevo documento") },
+                title = {
+                    Text(
+                        if (documentId != null) stringResource(R.string.document_form_edit_title)
+                        else "Nuevo documento"
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
@@ -318,7 +370,7 @@ fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewM
                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
-                    vm.save(name, category, owner, type, issueEpoch?.let { LocalDate.ofEpochDay(it) }, expiryEpoch?.let { LocalDate.ofEpochDay(it) }, notes, fileUri) {
+                    vm.save(documentId, name, category, owner, type, issueEpoch?.let { LocalDate.ofEpochDay(it) }, expiryEpoch?.let { LocalDate.ofEpochDay(it) }, notes, fileUri) {
                         haptics.perform(AppHapticEvent.Confirm)
                         nav.popBackStack()
                     }
@@ -327,7 +379,10 @@ fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewM
             ) {
                 Icon(Icons.Filled.Check, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Guardar documento")
+                Text(
+                    if (documentId != null) stringResource(R.string.action_save_changes)
+                    else "Guardar documento"
+                )
             }
         }
     }

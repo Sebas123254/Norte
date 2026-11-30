@@ -61,7 +61,8 @@ data class AppSettings(
     val debtStrategy: DebtStrategy? = null,
     val paymentStrategy: PaymentStrategy? = null,
     val salarySources: List<SalarySource> = emptyList(),
-    val monthlyDebtBudgetCents: Long = 0L
+    val monthlyDebtBudgetCents: Long = 0L,
+    val appLockEnabled: Boolean = false
 )
 
 internal fun encodeSalarySources(sources: List<SalarySource>): String = sources.joinToString("\n") { source ->
@@ -100,6 +101,7 @@ class SettingsStore @Inject constructor(
         val CURRENCY = stringPreferencesKey("base_currency")
         val REMINDER_DAYS = intPreferencesKey("reminder_days")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val APP_LOCK = booleanPreferencesKey("app_lock")
         val DEBT_STRATEGY = stringPreferencesKey("debt_strategy")
         val PAYMENT_STRATEGY = stringPreferencesKey("payment_strategy")
         val SALARY_SOURCES = stringPreferencesKey("salary_sources")
@@ -134,7 +136,8 @@ class SettingsStore @Inject constructor(
                     SalarySource("legacy_salary", "", validLegacyAmount, legacyFrequency)
                 )
             },
-            monthlyDebtBudgetCents = (p[Keys.MONTHLY_DEBT_BUDGET_CENTS] ?: 0L).coerceAtLeast(0L)
+            monthlyDebtBudgetCents = (p[Keys.MONTHLY_DEBT_BUDGET_CENTS] ?: 0L).coerceAtLeast(0L),
+            appLockEnabled = p[Keys.APP_LOCK] ?: false
         )
     }
 
@@ -183,6 +186,10 @@ class SettingsStore @Inject constructor(
 
     suspend fun setOnboardingCompleted(done: Boolean) {
         context.dataStore.edit { it[Keys.ONBOARDING_DONE] = done }
+    }
+
+    suspend fun setAppLockEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.APP_LOCK] = enabled }
     }
 
     companion object {

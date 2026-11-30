@@ -2,41 +2,63 @@ package com.sierracode.norte
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.os.SystemClock
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import com.sierracode.norte.data.settings.AppThemeConfig
 import com.sierracode.norte.data.settings.SettingsStore
 import com.sierracode.norte.ui.NorteNavHost
 import com.sierracode.norte.ui.theme.NorteTheme
 import com.sierracode.norte.workers.ReminderSupport
+import com.sierracode.norte.util.APP_LOCK_AUTHENTICATORS
+import com.sierracode.norte.util.canUseAppLock
 import com.sierracode.norte.feature.onboarding.OnboardingScreen
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var settingsStore: SettingsStore
 
+    private var keepSplash = true
+    private var locked by mutableStateOf(true)
+    private var lastBackgroundAt = 0L
+    private var authenticating = false
     private var pendingDocumentIds by mutableStateOf<List<String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
+        splash.setKeepOnScreenCondition { keepSplash }
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         pendingDocumentIds = readDocumentIds(intent)
         setContent {
             val settings by settingsStore.settings.collectAsState(initial = null)
+            LaunchedEffect(settings) { if (settings != null) keepSplash = false }
+            LaunchedEffect(settings?.appLockEnabled, locked) {
+                if (settings?.appLockEnabled == true && locked) showUnlockPrompt()
+            }
             val isDark = when (settings?.themeConfig) {
                 AppThemeConfig.LIGHT -> false
                 AppThemeConfig.DARK -> true
@@ -44,21 +66,81 @@ class MainActivity : ComponentActivity() {
             }
 
             NorteTheme(darkTheme = isDark) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    when (settings?.onboardingCompleted) {
-                        null -> Unit                       // cargando DataStore: pantalla en blanco un instante
-                        false -> OnboardingScreen()
-                        true -> NorteNavHost(
-                            pendingDocumentIds = pendingDocumentIds,
-                            onDeepLinkHandled = { pendingDocumentIds = null }
-                        )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        when (settings?.onboardingCompleted) {
+                            null -> Unit                       // cargando DataStore: pantalla en blanco un instante
+                            false -> OnboardingScreen()
+                            true -> NorteNavHost(
+                                pendingDocumentIds = pendingDocumentIds,
+                                onDeepLinkHandled = { pendingDocumentIds = null }
+                            )
+                        }
+                    }
+                    if (settings?.appLockEnabled == true && locked) {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = MaterialTheme.colorScheme.background
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Button(onClick = ::showUnlockPrompt) {
+                                    Text(stringResource(R.string.app_lock_button))
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        lastBackgroundAt = SystemClock.elapsedRealtime()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (lastBackgroundAt != 0L && SystemClock.elapsedRealtime() - lastBackgroundAt > 30_000L) {
+            locked = true
+        }
+    }
+
+    private fun showUnlockPrompt() {
+        if (authenticating) return
+        if (!canUseAppLock(this)) {
+            locked = false
+            return
+        }
+        authenticating = true
+
+        val biometricPrompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    super.onAuthenticationSucceeded(result)
+                    locked = false
+                    authenticating = false
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    super.onAuthenticationError(errorCode, errString)
+                    authenticating = false
+                }
+            }
+        )
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(getString(R.string.app_lock_prompt_title))
+            .setAllowedAuthenticators(APP_LOCK_AUTHENTICATORS)
+            .build()
+        biometricPrompt.authenticate(promptInfo)
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -25,7 +25,8 @@ data class CategoryDistributionItem(
     val category: ExpenseCategory,
     val amountCents: Long,
     val percentage: Double,
-    val percentageFormatted: String
+    val percentageFormatted: String,
+    val customName: String? = null
 )
 
 data class MonthComparisonData(
@@ -56,7 +57,9 @@ object StatisticsCalculator {
         period: StatisticsPeriod,
         referenceMonth: YearMonth = YearMonth.now()
     ): List<MonthlyExpenseItem> {
-        val expensesOnly = expenses.filter { it.type == TransactionType.GASTO }
+        val expensesOnly = expenses.filter {
+            it.type == TransactionType.GASTO && it.dateEpochDay > 0
+        }
         val sumByMonth = expensesOnly
             .groupBy { YearMonth.from(LocalDate.ofEpochDay(it.dateEpochDay)) }
             .mapValues { (_, list) -> list.sumOf { it.amountCents } }
@@ -114,16 +117,25 @@ object StatisticsCalculator {
         val totalCents = filtered.sumOf { it.amountCents }
         if (totalCents <= 0L) return emptyList()
 
-        return filtered.groupBy { it.category }
-            .map { (cat, list) ->
-                val catAmount = list.sumOf { it.amountCents }
-                val percentage = (catAmount.toDouble() / totalCents.toDouble()) * 100.0
+        return filtered.groupBy { expense ->
+            val customName = if (expense.category == ExpenseCategory.OTROS) {
+                expense.customCategoryName?.trim()?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+            expense.category to customName
+        }
+            .map { (key, list) ->
+                val (category, customName) = key
+                val categoryAmount = list.sumOf { it.amountCents }
+                val percentage = (categoryAmount.toDouble() / totalCents.toDouble()) * 100.0
                 val formatted = String.format(Locale.US, "%.1f%%", percentage)
                 CategoryDistributionItem(
-                    category = cat,
-                    amountCents = catAmount,
+                    category = category,
+                    amountCents = categoryAmount,
                     percentage = percentage,
-                    percentageFormatted = formatted
+                    percentageFormatted = formatted,
+                    customName = customName
                 )
             }
             .sortedByDescending { it.amountCents }

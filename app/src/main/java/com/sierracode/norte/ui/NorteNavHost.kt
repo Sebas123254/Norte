@@ -69,7 +69,7 @@ fun NorteNavHost(
     val backstack by nav.currentBackStackEntryAsState()
     val current = backstack?.destination?.route
     val selectedRoute = when {
-        current == Route.Documents.route || current == "scanner" || current == "document_form" || current?.startsWith("document/") == true -> Route.Documents.route
+        current == Route.Documents.route || current == "scanner" || current?.startsWith("document_form") == true || current?.startsWith("document/") == true -> Route.Documents.route
         current?.startsWith("expenses/") == true -> Route.Expenses.route
         current?.startsWith("goals/") == true -> Route.Goals.route
         current == "debts/add" -> Route.Debts.route
@@ -130,6 +130,13 @@ fun NorteNavHost(
             }
             composable("scanner") { ScannerDocumentScreen(nav) }
             composable("document_form") { DocumentFormScreen(nav) }
+            composable(
+                route = "document_form/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.StringType })
+            ) { entry ->
+                val id = entry.arguments?.getString("id").orEmpty()
+                DocumentFormScreen(nav, documentId = id)
+            }
 
             // Metas de ahorro
             composable(

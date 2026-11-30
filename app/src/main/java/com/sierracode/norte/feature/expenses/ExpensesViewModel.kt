@@ -1,13 +1,16 @@
 package com.sierracode.norte.feature.expenses
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sierracode.norte.R
 import com.sierracode.norte.data.local.entity.Expense
 import com.sierracode.norte.data.local.entity.ExpenseCategory
 import com.sierracode.norte.data.local.entity.TransactionType
 import com.sierracode.norte.data.local.repository.ExpenseRepository
 import com.sierracode.norte.data.settings.SettingsStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.*
 import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.asUiState
@@ -29,7 +32,8 @@ data class FilterTotals(val expenses: Long, val incomes: Long) {
 @HiltViewModel
 class ExpensesViewModel @Inject constructor(
     private val repo: ExpenseRepository,
-    settingsStore: SettingsStore
+    settingsStore: SettingsStore,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     // ---- Estado de filtros ----
@@ -58,7 +62,7 @@ class ExpensesViewModel @Inject constructor(
                     matchesQuery(e, q) && matchesMonth(e, month) && (cat == null || e.category == cat)
                 }
             }.asUiState(
-                errorMessage = "No se pudieron cargar los movimientos.",
+                errorMessage = context.getString(R.string.expenses_load_error),
                 isEmpty = { it.isEmpty() },
                 emitLoading = { !_isRefreshing.value }
             ).onEach { state ->
@@ -85,20 +89,22 @@ class ExpensesViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
 
     // ---- Undo ----
-    private val _pendingUndo = MutableStateFlow<Expense?>(null)
-    val pendingUndo: StateFlow<Expense?> = _pendingUndo.asStateFlow()
+    private val _pendingUndo = MutableStateFlow<List<Expense>>(emptyList())
+    val pendingUndo: StateFlow<List<Expense>> = _pendingUndo.asStateFlow()
 
-    fun deleteWithUndo(expense: Expense) = viewModelScope.launch {
-        repo.deleteById(expense.id)
-        _pendingUndo.value = expense
+    fun deleteManyWithUndo(list: List<Expense>) = viewModelScope.launch {
+        repo.deleteByIds(list.map { it.id })
+        _pendingUndo.value = list
     }
+
+    fun deleteWithUndo(expense: Expense) = deleteManyWithUndo(listOf(expense))
 
     fun undoDelete() = viewModelScope.launch {
-        _pendingUndo.value?.let { repo.upsert(it) }
-        _pendingUndo.value = null
+        repo.upsertAll(_pendingUndo.value)
+        _pendingUndo.value = emptyList()
     }
 
-    fun consumeUndo() { _pendingUndo.value = null }
+    fun consumeUndo() { _pendingUndo.value = emptyList() }
 
     // ---- Setters ----
     fun setQuery(q: String) { _query.value = q }

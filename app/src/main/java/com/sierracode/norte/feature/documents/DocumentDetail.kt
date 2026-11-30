@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -66,7 +67,7 @@ class DocumentDetailViewModel @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                _document.value = UiState.Error("No se pudo cargar el documento.")
+                _document.value = UiState.Error(context.getString(R.string.document_load_error))
             }
         }
     }
@@ -109,6 +110,9 @@ fun DocumentDetailScreen(
                 },
                 actions = {
                     if (currentDoc != null) {
+                        IconButton(onClick = { nav.navigate("document_form/${currentDoc.id}") }) {
+                            Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.action_edit))
+                        }
                         IconButton(onClick = { showDeleteDialog = true }) {
                             Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.action_delete))
                         }

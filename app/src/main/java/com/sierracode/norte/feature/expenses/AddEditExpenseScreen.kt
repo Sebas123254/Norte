@@ -75,6 +75,16 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+@Composable
+fun ExpenseFormError.message(): String = when (this) {
+    ExpenseFormError.AMOUNT_REQUIRED -> stringResource(R.string.expense_error_amount_required)
+    ExpenseFormError.AMOUNT_TOO_LARGE -> stringResource(
+        R.string.expense_error_amount_too_large,
+        formatMoney(AddEditExpenseViewModel.MAX_AMOUNT_CENTS)
+    )
+    ExpenseFormError.CATEGORY_NAME_REQUIRED -> stringResource(R.string.expense_error_category_required)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddEditExpenseScreen(
@@ -86,7 +96,9 @@ fun AddEditExpenseScreen(
     var categoryMenuExpanded by rememberSaveable { mutableStateOf(false) }
     var paymentMenuExpanded by rememberSaveable { mutableStateOf(false) }
     var datePickerVisible by rememberSaveable { mutableStateOf(false) }
-    val amountHasError = vm.error?.let { it.startsWith("Ingresa un monto") || it.startsWith("El monto") } == true
+    val amountHasError = vm.error == ExpenseFormError.AMOUNT_REQUIRED ||
+        vm.error == ExpenseFormError.AMOUNT_TOO_LARGE
+    val categoryHasError = vm.error == ExpenseFormError.CATEGORY_NAME_REQUIRED
 
     LaunchedEffect(vm.savedEvent) {
         if (vm.savedEvent) {
@@ -175,7 +187,7 @@ fun AddEditExpenseScreen(
                         supportingText = {
                             Text(
                                 text = if (amountHasError) {
-                                    vm.error.orEmpty()
+                                    vm.error?.message().orEmpty()
                                 } else {
                                     "Puedes incluir centavos."
                                 }
@@ -229,7 +241,6 @@ fun AddEditExpenseScreen(
                 }
 
                 if (vm.category == ExpenseCategory.OTROS) {
-                    val categoryHasError = vm.error == "Escribe el nombre de la categoría"
                     OutlinedTextField(
                         value = vm.customCategoryName,
                         onValueChange = vm::onCustomCategoryNameChange,
@@ -240,7 +251,7 @@ fun AddEditExpenseScreen(
                         ),
                         isError = categoryHasError,
                         supportingText = if (categoryHasError) {
-                            { Text(vm.error.orEmpty()) }
+                            { Text(vm.error?.message().orEmpty()) }
                         } else null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -370,14 +381,6 @@ fun AddEditExpenseScreen(
                         )
                     }
                 }
-            }
-
-            if (vm.error != null && !amountHasError && vm.error != "Escribe el nombre de la categoría") {
-                Text(
-                    text = vm.error.orEmpty(),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
             }
 
             Button(

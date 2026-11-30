@@ -1,5 +1,9 @@
 package com.sierracode.norte.feature.debts
 
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -22,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +50,8 @@ import com.sierracode.norte.data.settings.SettingsStore
 import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.asUiState
 import com.sierracode.norte.ui.components.FilterPanelToggle
+import com.sierracode.norte.ui.components.SelectionTopBar
+import com.sierracode.norte.ui.components.rememberSelectionState
 import com.sierracode.norte.ui.components.InfoTooltip
 import com.sierracode.norte.ui.components.UiStateErrorContent
 import com.sierracode.norte.ui.components.UiStateLoadingCards
@@ -54,6 +61,7 @@ import com.sierracode.norte.util.parseMoneyToCents
 import com.sierracode.norte.util.sanitizeDecimalInput
 import com.sierracode.norte.util.withTabularFigures
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.math.BigDecimal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -112,7 +120,8 @@ private fun DebtStrategy.toPaymentStrategy(): PaymentStrategy = when (this) {
 @HiltViewModel
 class DebtsViewModel @Inject constructor(
     private val repo: DebtRepository,
-    private val settingsStore: SettingsStore
+    private val settingsStore: SettingsStore,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     val baseCurrency = settingsStore.settings.map { it.baseCurrency }
@@ -130,7 +139,7 @@ class DebtsViewModel @Inject constructor(
         repo.observeTotalActive()
             .map { it ?: 0L }
             .asUiState(
-                errorMessage = "No se pudo cargar el total de deudas.",
+                errorMessage = context.getString(R.string.debts_total_load_error),
                 emitLoading = { !_refreshingTotal.value }
             )
             .onEach { state ->
@@ -154,7 +163,7 @@ class DebtsViewModel @Inject constructor(
     ) { allDebts, strategy, config ->
         calculateDebtPayments(allDebts, strategy.toDebtStrategy(), config.monthlyDebtBudgetCents)
     }.asUiState(
-        errorMessage = "No se pudo calcular el plan de pago.",
+        errorMessage = context.getString(R.string.debts_plan_calculation_error),
         isEmpty = { false }
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
 
@@ -165,14 +174,14 @@ class DebtsViewModel @Inject constructor(
             if (!_refreshingDebts.value) emit(DebtsUiState.Loading)
         }.catch { cause ->
             if (cause is CancellationException) throw cause
-            emit(DebtsUiState.Error("No se pudieron cargar las deudas."))
+            emit(DebtsUiState.Error(context.getString(R.string.debts_load_error)))
         }.onEach { state ->
             if (state !is DebtsUiState.Loading) _refreshingDebts.value = false
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DebtsUiState.Loading)
 
-    private val _pendingUndo = MutableStateFlow<Debt?>(null)
-    val pendingUndo = _pendingUndo.asStateFlow()
+    private val _pendingUndo = MutableStateFlow<List<Debt>>(emptyList())
+    val pendingUndo: StateFlow<List<Debt>> = _pendingUndo.asStateFlow()
 
     fun refresh() {
         _refreshingDebts.value = true
@@ -222,22 +231,48 @@ class DebtsViewModel @Inject constructor(
         )
     }
 
+    fun updateDebt(
+        debt: Debt,
+        creditor: String,
+        description: String,
+        amountCents: Long,
+        interest: Float,
+        minPaymentCents: Long
+    ) = viewModelScope.launch {
+        repo.upsert(
+            debt.copy(
+                creditorName = creditor,
+                description = description,
+                amountCents = amountCents,
+                interestRatePercent = interest,
+                minimumPaymentCents = minPaymentCents,
+                status = if (amountCents > 0L && debt.status == DebtStatus.PAGADA) {
+                    DebtStatus.ACTIVA
+                } else {
+                    debt.status
+                }
+            )
+        )
+    }
+
     fun makePayment(debt: Debt, paymentCents: Long) = viewModelScope.launch {
         repo.makePayment(debt, paymentCents)
     }
 
-    fun deleteWithUndo(debt: Debt) = viewModelScope.launch {
-        repo.delete(debt)
-        _pendingUndo.value = debt
+    fun deleteManyWithUndo(list: List<Debt>) = viewModelScope.launch {
+        list.forEach { repo.delete(it) }
+        _pendingUndo.value = list
     }
 
+    fun deleteWithUndo(debt: Debt) = deleteManyWithUndo(listOf(debt))
+
     fun undoDelete() = viewModelScope.launch {
-        _pendingUndo.value?.let { repo.upsert(it) }
-        _pendingUndo.value = null
+        _pendingUndo.value.forEach { repo.upsert(it) }
+        _pendingUndo.value = emptyList()
     }
 
     fun consumeUndo() {
-        _pendingUndo.value = null
+        _pendingUndo.value = emptyList()
     }
 }
 
@@ -269,14 +304,25 @@ fun DebtsScreen(
     var showAddDialog by rememberSaveable { mutableStateOf(openAddDialog) }
     var showPlanConfigDialog by rememberSaveable { mutableStateOf(false) }
     var payingDebt by remember { mutableStateOf<Debt?>(null) }
+    var editingDebt by remember { mutableStateOf<Debt?>(null) }
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
+    val selection = rememberSelectionState()
+    val visibleDebts = (debtsState as? DebtsUiState.Loaded)?.debts.orEmpty()
     val snackbarHostState = remember { SnackbarHostState() }
     val undoLabel = stringResource(R.string.action_undo)
     val newDebtLabel = stringResource(R.string.debts_new)
-    val undoMessage = pendingUndo?.let { stringResource(R.string.debt_deleted_snackbar, it.creditorName) }
+    val undoMessage = when {
+        pendingUndo.isEmpty() -> null
+        pendingUndo.size == 1 -> stringResource(
+            R.string.debt_deleted_snackbar,
+            pendingUndo.single().creditorName
+        )
+        else -> stringResource(R.string.debts_deleted_snackbar_many, pendingUndo.size)
+    }
 
+    BackHandler(enabled = selection.isActive) { selection.clear() }
     LaunchedEffect(pendingUndo) {
-        val debt = pendingUndo ?: return@LaunchedEffect
+        if (pendingUndo.isEmpty()) return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
             message = undoMessage ?: return@LaunchedEffect,
             actionLabel = undoLabel,
@@ -288,13 +334,32 @@ fun DebtsScreen(
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            if (selection.isActive) {
+                SelectionTopBar(
+                    count = selection.count,
+                    onClose = selection::clear,
+                    onSelectAll = { selection.selectAll(visibleDebts.map { it.id }) },
+                    onEdit = if (selection.count == 1) ({
+                        editingDebt = visibleDebts.firstOrNull { selection.isSelected(it.id) }
+                        selection.clear()
+                    }) else null,
+                    onDelete = {
+                        vm.deleteManyWithUndo(visibleDebts.filter { selection.isSelected(it.id) })
+                        selection.clear()
+                    }
+                )
+            }
+        },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showAddDialog = true },
-                modifier = Modifier.semantics { contentDescription = newDebtLabel },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text(newDebtLabel) }
-            )
+            if (!selection.isActive) {
+                ExtendedFloatingActionButton(
+                    onClick = { showAddDialog = true },
+                    modifier = Modifier.semantics { contentDescription = newDebtLabel },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text(newDebtLabel) }
+                )
+            }
         }
     ) { padding ->
         PullToRefreshBox(
@@ -303,6 +368,11 @@ fun DebtsScreen(
             modifier = Modifier.fillMaxSize().padding(padding)
         ) {
             Crossfade(targetState = debtsState, animationSpec = tween(120), label = "debts-state") { state ->
+                if (state is DebtsUiState.Loaded) {
+                    LaunchedEffect(state.debts) {
+                        selection.retainOnly(state.debts.map { it.id }.toSet())
+                    }
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
@@ -473,6 +543,11 @@ fun DebtsScreen(
                                 currency = currency,
                                 priority = if (debt.status != DebtStatus.PAGADA) index + 1 else null,
                                 recommendedPaymentCents = recommendedPayments[debt.id],
+                                selected = selection.isSelected(debt.id),
+                                onClick = { if (selection.isActive) selection.toggle(debt.id) },
+                                onLongClick = {
+                                    if (!selection.isSelected(debt.id)) selection.toggle(debt.id)
+                                },
                                 onPaymentClick = { payingDebt = debt },
                                 onDeleteClick = { vm.deleteWithUndo(debt) }
                             )
@@ -492,6 +567,18 @@ fun DebtsScreen(
             onConfirm = { creditor, desc, amount, interest, minPayment ->
                 vm.addDebt(creditor, desc, amount, interest, minPayment)
                 showAddDialog = false
+            }
+        )
+    }
+
+    editingDebt?.let { debt ->
+        AddDebtDialog(
+            currency = currency,
+            debt = debt,
+            onDismiss = { editingDebt = null },
+            onConfirm = { creditor, description, amount, interest, minPayment ->
+                vm.updateDebt(debt, creditor, description, amount, interest, minPayment)
+                editingDebt = null
             }
         )
     }
@@ -621,23 +708,38 @@ private fun DebtStrategyCard(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun DebtItemCard(
     debt: Debt,
     currency: String,
     priority: Int?,
     recommendedPaymentCents: Long?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onPaymentClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     val isPaid = debt.status == DebtStatus.PAGADA
+    val haptics = rememberAppHaptics()
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .semantics(mergeDescendants = true) {},
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.perform(AppHapticEvent.LongPress)
+                    onLongClick()
+                }
+            )
+            .semantics(mergeDescendants = true) { this.selected = selected },
         colors = CardDefaults.cardColors(
-            containerColor = if (isPaid) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-            else MaterialTheme.colorScheme.surface
+            containerColor = when {
+                selected -> MaterialTheme.colorScheme.primaryContainer
+                isPaid -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                else -> MaterialTheme.colorScheme.surface
+            }
         )
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -759,6 +861,7 @@ private fun DebtItemCard(
 @Composable
 private fun AddDebtDialog(
     currency: String,
+    debt: Debt? = null,
     onDismiss: () -> Unit,
     onConfirm: (
         creditor: String,
@@ -768,18 +871,38 @@ private fun AddDebtDialog(
         minimumPaymentCents: Long
     ) -> Unit
 ) {
-    var creditor by rememberSaveable { mutableStateOf("") }
+    var creditor by rememberSaveable(debt?.id) { mutableStateOf(debt?.creditorName.orEmpty()) }
     val haptics = rememberAppHaptics()
-    var description by rememberSaveable { mutableStateOf("") }
-    var amountText by rememberSaveable { mutableStateOf("") }
-    var interestText by rememberSaveable { mutableStateOf("") }
-    var minPaymentText by rememberSaveable { mutableStateOf("") }
-    var creditorError by rememberSaveable { mutableStateOf(false) }
-    var amountError by rememberSaveable { mutableStateOf(false) }
+    var description by rememberSaveable(debt?.id) { mutableStateOf(debt?.description.orEmpty()) }
+    var amountText by rememberSaveable(debt?.id) {
+        mutableStateOf(debt?.let { BigDecimal.valueOf(it.amountCents, 2).toPlainString() }.orEmpty())
+    }
+    var interestText by rememberSaveable(debt?.id) {
+        mutableStateOf(
+            debt?.let { if (it.interestRatePercent == 0f) "" else it.interestRatePercent.toString() }.orEmpty()
+        )
+    }
+    var minPaymentText by rememberSaveable(debt?.id) {
+        mutableStateOf(
+            debt?.let {
+                if (it.minimumPaymentCents == 0L) ""
+                else BigDecimal.valueOf(it.minimumPaymentCents, 2).toPlainString()
+            }.orEmpty()
+        )
+    }
+    var creditorError by rememberSaveable(debt?.id) { mutableStateOf(false) }
+    var amountError by rememberSaveable(debt?.id) { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.debts_dialog_add_title)) },
+        title = {
+            Text(
+                stringResource(
+                    if (debt != null) R.string.debts_dialog_edit_title
+                    else R.string.debts_dialog_add_title
+                )
+            )
+        },
         text = {
             Column(
                 modifier = Modifier

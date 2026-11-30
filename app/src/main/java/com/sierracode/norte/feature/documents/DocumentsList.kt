@@ -1,5 +1,7 @@
 package com.sierracode.norte.feature.documents
 
+import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -33,13 +35,17 @@ import com.sierracode.norte.data.local.entity.DocumentStatus
 import com.sierracode.norte.data.local.entity.DocumentType
 import com.sierracode.norte.data.local.entity.computedStatus
 import com.sierracode.norte.data.local.repository.DocumentRepository
+import com.sierracode.norte.ui.components.ConfirmDeleteDialog
 import com.sierracode.norte.ui.components.DocumentCard
+import com.sierracode.norte.ui.components.SelectionTopBar
+import com.sierracode.norte.ui.components.rememberSelectionState
 import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.asUiState
 import com.sierracode.norte.ui.components.FilterPanelToggle
 import com.sierracode.norte.ui.components.UiStateErrorContent
 import com.sierracode.norte.ui.components.UiStateLoadingCards
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,7 +60,8 @@ import javax.inject.Inject
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DocumentsViewModel @Inject constructor(
-    private val repo: DocumentRepository
+    private val repo: DocumentRepository,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
     private val refreshVersion = MutableStateFlow(0)
     private val _isRefreshing = MutableStateFlow(false)
@@ -62,7 +69,7 @@ class DocumentsViewModel @Inject constructor(
 
     val documents = refreshVersion.flatMapLatest {
         repo.observeAll().asUiState(
-            errorMessage = "No se pudieron cargar los documentos.",
+            errorMessage = context.getString(R.string.documents_load_error),
             isEmpty = { it.isEmpty() },
             emitLoading = { !_isRefreshing.value }
         ).onEach { state ->
@@ -81,6 +88,10 @@ class DocumentsViewModel @Inject constructor(
     }
 
     fun delete(d: Document) = viewModelScope.launch { repo.delete(d) }
+
+    fun deleteMany(docs: List<Document>) = viewModelScope.launch {
+        docs.forEach { repo.delete(it) }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -93,6 +104,8 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
     var typeFilter by rememberSaveable { mutableStateOf<DocumentType?>(null) }
     var statusFilter by rememberSaveable { mutableStateOf<DocumentStatus?>(null) }
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
+    val selection = rememberSelectionState()
+    var showDeleteDialog by remember { mutableStateOf(false) }
     val activeFilterCount = listOf(
         searchText.isNotBlank(),
         typeFilter != null,
@@ -105,24 +118,44 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
                 (statusFilter == null || d.computedStatus() == statusFilter)
     }
 
+    BackHandler(enabled = selection.isActive) { selection.clear() }
+    LaunchedEffect(filtered) {
+        selection.retainOnly(filtered.map { it.id }.toSet())
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.documents_list_title)) },
-                actions = {
-                    IconButton(onClick = { nav.navigate("scanner") }) {
-                        Icon(Icons.Filled.CameraAlt, contentDescription = stringResource(R.string.documents_scan_action))
+            if (selection.isActive) {
+                SelectionTopBar(
+                    count = selection.count,
+                    onClose = selection::clear,
+                    onSelectAll = { selection.selectAll(filtered.map { it.id }) },
+                    onEdit = if (selection.count == 1) ({
+                        nav.navigate("document_form/${selection.selected.first()}")
+                        selection.clear()
+                    }) else null,
+                    onDelete = { showDeleteDialog = true }
+                )
+            } else {
+                TopAppBar(
+                    title = { Text(stringResource(R.string.documents_list_title)) },
+                    actions = {
+                        IconButton(onClick = { nav.navigate("scanner") }) {
+                            Icon(Icons.Filled.CameraAlt, contentDescription = stringResource(R.string.documents_scan_action))
+                        }
                     }
-                }
-            )
+                )
+            }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { nav.navigate("document_form") },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text(stringResource(R.string.action_add)) }
-            )
+            if (!selection.isActive) {
+                ExtendedFloatingActionButton(
+                    onClick = { nav.navigate("document_form") },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text(stringResource(R.string.action_add)) }
+                )
+            }
         }
     ) { p ->
         PullToRefreshBox(
@@ -232,7 +265,17 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(filtered, key = { it.id }) { d ->
-                            DocumentCard(doc = d, onClick = { nav.navigate("document/${d.id}") })
+                            DocumentCard(
+                                doc = d,
+                                onClick = {
+                                    if (selection.isActive) selection.toggle(d.id)
+                                    else nav.navigate("document/${d.id}")
+                                },
+                                selected = selection.isSelected(d.id),
+                                onLongClick = {
+                                    if (!selection.isSelected(d.id)) selection.toggle(d.id)
+                                }
+                            )
                         }
                     }
                     }
@@ -240,6 +283,18 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
                 }
             }
         }
+    }
+
+    if (showDeleteDialog) {
+        ConfirmDeleteDialog(
+            count = selection.count,
+            onConfirm = {
+                vm.deleteMany(filtered.filter { selection.isSelected(it.id) })
+                selection.clear()
+                showDeleteDialog = false
+            },
+            onDismiss = { showDeleteDialog = false }
+        )
     }
 }
 

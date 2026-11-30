@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -27,6 +28,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
+import com.sierracode.norte.R
 import com.sierracode.norte.data.local.entity.Document
 import com.sierracode.norte.data.local.entity.DocumentType
 import com.sierracode.norte.data.local.repository.DocumentRepository
@@ -44,12 +46,12 @@ class ScannerViewModel @Inject constructor(
     private val settingsStore: SettingsStore
 ) : ViewModel() {
 
-    fun saveScanned(fileUri: String?, onDone: () -> Unit) = viewModelScope.launch {
+    fun saveScanned(fileUri: String?, name: String, onDone: () -> Unit) = viewModelScope.launch {
         repo.upsert(
             Document(
                 ownerName = "Yo",
                 category = "Otros",
-                name = if (fileUri != null) "Documento escaneado" else "Documento sin imagen",
+                name = name,
                 documentType = DocumentType.OTRO,
                 issueDateEpochDay = LocalDate.now().toEpochDay(),
                 expiryDateEpochDay = null,
@@ -65,7 +67,10 @@ class ScannerViewModel @Inject constructor(
 fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val defaultName = stringResource(R.string.documents_scanner_default_name)
 
+    var pendingUri by remember { mutableStateOf<String?>(null) }
+    var scannedName by remember { mutableStateOf(defaultName) }
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -79,6 +84,11 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
         if (!hasPermission) permLauncher.launch(Manifest.permission.CAMERA)
     }
 
+    fun discardPendingScan() {
+        pendingUri?.let { File(Uri.parse(it).path!!).delete() }
+        pendingUri = null
+    }
+
     if (!hasPermission) {
         Column(
             Modifier.fillMaxSize().padding(24.dp),
@@ -88,7 +98,7 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
             Text("La cámara se necesita para escanear.")
             Spacer(Modifier.height(16.dp))
             Button(onClick = { permLauncher.launch(Manifest.permission.CAMERA) }) { Text("Dar permiso") }
-            OutlinedButton(onClick = { vm.saveScanned(null) { nav.popBackStack() } }) { Text("Crear sin foto") }
+            OutlinedButton(onClick = { vm.saveScanned(null, defaultName) { nav.popBackStack() } }) { Text("Crear sin foto") }
         }
     } else {
         val imageCapture = remember { ImageCapture.Builder().build() }
@@ -121,7 +131,7 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
                 modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedButton(onClick = { vm.saveScanned(null) { nav.popBackStack() } }) {
+                OutlinedButton(onClick = { vm.saveScanned(null, defaultName) { nav.popBackStack() } }) {
                     Text("Crear sin foto")
                 }
                 Button(onClick = {
@@ -132,7 +142,8 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
                         ContextCompat.getMainExecutor(context),
                         object : ImageCapture.OnImageSavedCallback {
                             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                                vm.saveScanned(Uri.fromFile(file).toString()) { nav.popBackStack() }
+                                scannedName = defaultName
+                                pendingUri = Uri.fromFile(file).toString()
                             }
 
                             override fun onError(exc: ImageCaptureException) {
@@ -144,5 +155,35 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
                 }) { Text("Capturar foto") }
             }
         }
+    }
+
+    if (pendingUri != null) {
+        AlertDialog(
+            onDismissRequest = { discardPendingScan() },
+            title = { Text(stringResource(R.string.documents_scanner_dialog_title)) },
+            text = {
+                OutlinedTextField(
+                    value = scannedName,
+                    onValueChange = { scannedName = it },
+                    label = { Text(stringResource(R.string.documents_scanner_name_label)) },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = pendingUri ?: return@TextButton
+                    vm.saveScanned(uri, scannedName.ifBlank { defaultName }) {
+                        nav.popBackStack()
+                    }
+                }) {
+                    Text(stringResource(R.string.documents_scanner_save_button))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { discardPendingScan() }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 }

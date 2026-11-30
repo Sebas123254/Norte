@@ -85,6 +85,8 @@
     <string name="documents_scanner_default_owner">Me</string>
     <string name="documents_scanner_default_category">Other</string>
     <string name="documents_scanner_default_name">Scanned document</string>
+    <string name="documents_scanner_name_label">Document name</string>
+    <string name="documents_scanner_dialog_title">Save scanned document</string>
     <string name="documents_scanner_save_button">Save document</string>
     <string name="documents_list_title">Documents</string>
 
@@ -136,6 +138,7 @@
     <string name="debts_delete_dialog_title">Delete debt?</string>
     <string name="debts_delete_dialog_message">The debt record for \"%1$s\" will be deleted. This action cannot be undone.</string>
     <string name="debts_dialog_add_title">New debt</string>
+    <string name="debts_dialog_edit_title">Edit debt</string>
     <string name="debts_field_creditor_label">Creditor / Bank *</string>
     <string name="debts_field_creditor_placeholder">E.g., bank or lender</string>
     <string name="debts_field_concept_label">Description</string>
@@ -181,6 +184,16 @@
     <string name="debts_plan_salary_too_large">This income is too large to calculate a monthly amount.</string>
     <string name="debts_plan_budget_invalid">Enter a valid monthly budget greater than zero.</string>
     <string name="debts_plan_calculation_error">Could not calculate the repayment plan.</string>
+    <string name="goals_load_error">Could not load goals.</string>
+    <string name="expenses_load_error">Could not load transactions.</string>
+    <string name="documents_load_error">Could not load documents.</string>
+    <string name="document_load_error">Could not load the document.</string>
+    <string name="dashboard_month_summary_load_error">Could not load the monthly summary.</string>
+    <string name="dashboard_expiring_documents_load_error">Could not load expiring documents.</string>
+    <string name="dashboard_nearest_goal_load_error">Could not load the nearest goal.</string>
+    <string name="dashboard_debt_summary_load_error">Could not load the debt summary.</string>
+    <string name="debts_total_load_error">Could not load the total debt.</string>
+    <string name="debts_load_error">Could not load debts.</string>
     <string name="tooltip_total_debt">The sum of the outstanding balances on all your active debts.</string>
     <string name="tooltip_payment_plan">Snowball prioritizes the lowest balance; avalanche prioritizes the highest interest rate.</string>
     <string name="debts_dialog_payment_title">Make a payment to %1$s</string>
@@ -193,6 +206,16 @@
     <!-- Notification channels -->
     <string name="channel_name_documentos">Documents</string>
     <string name="channel_description_documentos">Document expiration reminders</string>
+
+    <!-- Expiration reminders -->
+    <string name="reminder_title_today">⚠️ EXPIRES TODAY</string>
+    <string name="reminder_title_tomorrow">📅 Document expires tomorrow</string>
+    <string name="reminder_title_soon">📋 Document expiring soon</string>
+    <string name="reminder_title_default">🔔 Document reminder</string>
+    <string name="reminder_body_today">%1$s expires TODAY</string>
+    <string name="reminder_body_tomorrow">%1$s expires tomorrow</string>
+    <string name="reminder_body_days">%1$s expires in %2$d days</string>
+    <string name="reminder_summary_title">%1$d documents expiring soon</string>
 
     <!-- Notification messages -->
     <string name="notification_title_initial_setup">📄 Document Expiration Reminders Enabled</string>
@@ -220,6 +243,9 @@
     <string name="settings_currency_current">Current currency: %1$s</string>
     <string name="settings_reminders_section">Alerts and reminders</string>
     <string name="settings_reminders_desc">Default advance notice for document expiration alerts</string>
+    <string name="settings_app_lock_title">App lock</string>
+    <string name="settings_app_lock_desc">Ask for fingerprint, face or phone PIN when opening Norte.</string>
+    <string name="app_lock_unavailable">Set up a screen lock on your phone to use this option.</string>
     <string name="settings_reminders_days_format">%1$d days in advance</string>
     <string name="settings_reminders_days_dialog_title">Advance notice</string>
     <string name="settings_reminders_days_label">Days</string>
@@ -287,7 +313,9 @@
     <string name="action_undo">Undo</string>
     <string name="expense_deleted_snackbar">Transaction deleted</string>
     <string name="goal_deleted_snackbar">Goal “%1$s” deleted</string>
+    <string name="goals_deleted_snackbar_many">%1$d goals deleted</string>
     <string name="debt_deleted_snackbar">Debt with %1$s deleted</string>
+    <string name="debts_deleted_snackbar_many">%1$d debts deleted</string>
     <string name="documents_name_required">Document name is required</string>
     <string name="debts_creditor_required">Enter the creditor name</string>
     <string name="amount_positive_required">Enter a valid amount greater than zero</string>
@@ -309,4 +337,60 @@
     <string name="dashboard_salary_delete_content_description">Delete income %1$s</string>
     <string name="dashboard_salary_delete_title">Delete income</string>
     <string name="dashboard_salary_delete_message">Remove “%1$s” from your estimated income?</string>
+    <!-- Formatted UI text -->
+    <string name="common_percent_format">%1$d%%</string>
+    <string name="common_amount_progress_format">%1$s of %2$s</string>
+    <string name="common_days_left_format">%1$d days left</string>
+
+    <string name="goals_filter_all_count">All (%1$d)</string>
+    <string name="goals_filter_pending_count">Pending (%1$d)</string>
+    <string name="goals_filter_completed_count">Completed (%1$d)</string>
+    <string name="goals_priority_format">Priority %1$s</string>
+    <string name="goals_suggested_saving_labeled">Suggested: %1$s / month</string>
+    <string name="goals_target_date_summary">Target date: %1$s (%2$s)</string>
+    <string name="goals_days_remaining_detail">%1$d days remaining</string>
+    <string name="goals_expired">Expired</string>
+    <string name="goals_suggested_saving_month">%1$s / month</string>
+    <string name="goals_days_to_target_format">%1$d days (~%2$s months) left to reach your goal.</string>
+    <string name="goals_movement_count">Savings movements (%1$d)</string>
+    <string name="goals_deposit_registered_format">Deposit of %1$s recorded</string>
+    <string name="goals_withdrawal_registered_format">Withdrawal of %1$s recorded</string>
+    <string name="goals_buy_confirm_body_format">A linked expense of %1$s will be created in your Expenses section, and the goal will be marked COMPLETED.</string>
+    <string name="goals_available_to_withdraw_format">Available to withdraw: %1$s</string>
+    <string name="goals_date_display_format">%1$s</string>
+
+    <string name="dashboard_expires_in_days">Expires in %1$d d</string>
+    <string name="dashboard_owner_category_format">%1$s · %2$s</string>
+
+    <string name="stats_total_spent_period_format">%1$s (%2$s)</string>
+    <string name="stats_comparison_decrease_format">-%1$s vs. %2$s</string>
+    <string name="stats_comparison_increase_format">+%1$s vs. %2$s</string>
+    <string name="stats_comparison_same_format">Same as %1$s</string>
+    <string name="stats_comparison_spent_less">You spent %1$s less than last month.</string>
+    <string name="stats_comparison_spent_more">You spent %1$s more than last month.</string>
+    <string name="stats_previous_month_format">%1$s (previous)</string>
+    <string name="stats_chart_month_expense_format">%1$s: %2$s.</string>
+    <string name="stats_chart_max_month_format">Highest-spending month: %1$s, with %2$s.</string>
+    <string name="stats_max_amount_format">Maximum in the period: %1$s</string>
+    <string name="stats_empty_months_amount_format">Empty months = %1$s</string>
+    <string name="stats_chart_category_format">%1$s: %2$s, %3$s.</string>
+    <string name="stats_category_count_format">%1$d\ncategories</string>
+
+    <string name="expenses_card_category_date_format">%1$s · %2$s</string>
+    <string name="expense_error_amount_required">Enter an amount greater than 0</string>
+    <string name="expense_error_amount_too_large">The amount exceeds the maximum allowed (%1$s)</string>
+    <string name="expense_error_category_required">Enter the category name</string>
+    <string name="app_lock_prompt_title">Unlock Norte</string>
+    <string name="app_lock_button">Unlock</string>
+    <string name="document_form_edit_title">Edit document</string>
+    <string name="action_save_changes">Save changes</string>
+    <string name="action_edit">Edit</string>
+    <string name="selection_count">%1$d selected</string>
+    <string name="selection_close">Cancel selection</string>
+    <string name="selection_select_all">Select all</string>
+    <string name="selection_edit">Edit</string>
+    <string name="selection_delete">Delete</string>
+    <string name="selection_delete_title">Delete %1$d items?</string>
+    <string name="selection_delete_message">This action cannot be undone.</string>
+    <string name="expenses_deleted_snackbar_many">%1$d transactions deleted</string>
 </resources>

@@ -20,6 +20,8 @@ class ExpenseRepository @Inject constructor(private val dao: ExpenseDao) {
 
     suspend fun deleteById(id: String) = dao.deleteById(id)
 
+    suspend fun deleteByIds(ids: List<String>) = dao.deleteByIds(ids)
+
     suspend fun findDuplicates(
         amountCents: Long,
         categoryName: String,

@@ -15,6 +15,7 @@ class StatisticsTest {
     private fun createExpense(
         amountCents: Long,
         category: ExpenseCategory = ExpenseCategory.COMIDA,
+        customCategoryName: String? = null,
         yearMonth: YearMonth = refMonth,
         day: Int = 15,
         type: TransactionType = TransactionType.GASTO
@@ -23,6 +24,7 @@ class StatisticsTest {
         return Expense(
             amountCents = amountCents,
             category = category,
+            customCategoryName = customCategoryName,
             dateEpochDay = date.toEpochDay(),
             type = type
         )
@@ -100,6 +102,19 @@ class StatisticsTest {
         for (i in 0 until 5) {
             assertEquals(0L, result[i].amountCents)
         }
+    }
+
+    @Test
+    fun allPeriod_ignoresExpenseWithEpochDayZero_whenCurrentMonthExpenseExists() {
+        val expenses = listOf(
+            createExpense(amountCents = 1_000L).copy(dateEpochDay = 0L),
+            createExpense(amountCents = 2_000L, yearMonth = refMonth)
+        )
+
+        val result = StatisticsCalculator.calculateMonthlyExpenses(expenses, StatisticsPeriod.ALL, refMonth)
+
+        assertTrue(result.size <= 6)
+        assertTrue(result.none { it.yearMonth.year == 1970 })
     }
 
     @Test
@@ -202,6 +217,28 @@ class StatisticsTest {
         // Percentages sum to 100%
         val totalPercentage = result.sumOf { it.percentage }
         assertEquals(100.0, totalPercentage, 0.001)
+    }
+
+    @Test
+    fun customOtherCategories_areGroupedByTrimmedName() {
+        val expenses = listOf(
+            createExpense(
+                amountCents = 1_000L,
+                category = ExpenseCategory.OTROS,
+                customCategoryName = " Viajes "
+            ),
+            createExpense(
+                amountCents = 2_000L,
+                category = ExpenseCategory.OTROS,
+                customCategoryName = "Mascotas"
+            )
+        )
+
+        val result = StatisticsCalculator.calculateCategoryDistribution(expenses)
+
+        assertEquals(2, result.size)
+        assertTrue(result.all { it.category == ExpenseCategory.OTROS })
+        assertEquals(setOf("Viajes", "Mascotas"), result.mapNotNull { it.customName }.toSet())
     }
 
     @Test
