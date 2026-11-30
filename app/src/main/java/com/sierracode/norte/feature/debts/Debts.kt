@@ -16,6 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material3.*
@@ -544,10 +546,14 @@ fun DebtsScreen(
                                 priority = if (debt.status != DebtStatus.PAGADA) index + 1 else null,
                                 recommendedPaymentCents = recommendedPayments[debt.id],
                                 selected = selection.isSelected(debt.id),
-                                onClick = { if (selection.isActive) selection.toggle(debt.id) },
+                                onClick = {
+                                    if (selection.isActive) selection.toggle(debt.id)
+                                    else editingDebt = debt
+                                },
                                 onLongClick = {
                                     if (!selection.isSelected(debt.id)) selection.toggle(debt.id)
                                 },
+                                onEditClick = { editingDebt = debt },
                                 onPaymentClick = { payingDebt = debt },
                                 onDeleteClick = { vm.deleteWithUndo(debt) }
                             )
@@ -717,10 +723,12 @@ private fun DebtItemCard(
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onEditClick: () -> Unit,
     onPaymentClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     val isPaid = debt.status == DebtStatus.PAGADA
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberAppHaptics()
 
     Card(
@@ -777,6 +785,33 @@ private fun DebtItemCard(
                         color = if (isPaid) ExtendedTheme.onSuccessContainer
                         else MaterialTheme.colorScheme.onErrorContainer
                     )
+                }
+
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.shared_more_options))
+                    }
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_edit)) },
+                            onClick = {
+                                menuOpen = false
+                                onEditClick()
+                            },
+                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_delete)) },
+                            onClick = {
+                                menuOpen = false
+                                onDeleteClick()
+                            },
+                            leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) }
+                        )
+                    }
                 }
             }
 
@@ -844,13 +879,6 @@ private fun DebtItemCard(
                             Text(stringResource(R.string.debts_action_pay))
                         }
                         Spacer(Modifier.width(8.dp))
-                    }
-                    IconButton(onClick = onDeleteClick) {
-                        Icon(
-                            Icons.Filled.Delete,
-                            contentDescription = stringResource(R.string.action_delete),
-                            tint = MaterialTheme.colorScheme.outline
-                        )
                     }
                 }
             }
@@ -922,7 +950,7 @@ private fun AddDebtDialog(
                     ),
                     isError = creditorError,
                     supportingText = if (creditorError) {
-                        { Text("Escribe el nombre del acreedor") }
+                        { Text(stringResource(R.string.debt_ui_creditor_required)) }
                     } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -951,7 +979,7 @@ private fun AddDebtDialog(
                     ),
                     isError = amountError,
                     supportingText = if (amountError) {
-                        { Text("Ingresa un monto válido mayor a 0") }
+                        { Text(stringResource(R.string.debt_ui_amount_invalid)) }
                     } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -1053,7 +1081,7 @@ private fun MakePaymentDialog(
                     ),
                     isError = paymentError,
                     supportingText = if (paymentError) {
-                        { Text("Ingresa un monto válido mayor a 0") }
+                        { Text(stringResource(R.string.debt_ui_amount_invalid)) }
                     } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()

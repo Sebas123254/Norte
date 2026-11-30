@@ -157,6 +157,7 @@ fun DocumentFormScreen(
     var loaded by rememberSaveable { mutableStateOf(false) }
     var typeMenu by rememberSaveable { mutableStateOf(false) }
     var nameSubmitted by rememberSaveable { mutableStateOf(false) }
+    var isSaving by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(documentId) {
         if (documentId != null && !loaded) {
@@ -191,7 +192,7 @@ fun DocumentFormScreen(
                 title = {
                     Text(
                         if (documentId != null) stringResource(R.string.document_form_edit_title)
-                        else "Nuevo documento"
+                        else stringResource(R.string.document_form_new_title)
                     )
                 },
                 navigationIcon = {
@@ -213,12 +214,12 @@ fun DocumentFormScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Organiza tus documentos importantes",
+                    stringResource(R.string.document_form_intro_title),
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.semantics { heading() }
                 )
                 Text(
-                    "Añade una fecha de vencimiento para recibir recordatorios a tiempo.",
+                    stringResource(R.string.document_form_intro_description),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -235,7 +236,7 @@ fun DocumentFormScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        "Datos del documento",
+                        stringResource(R.string.document_form_data_section),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.semantics { heading() }
@@ -243,15 +244,15 @@ fun DocumentFormScreen(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("Nombre del documento *") },
-                        placeholder = { Text("Ej. Pasaporte, póliza, recibo") },
+                        label = { Text(stringResource(R.string.document_form_name_label)) },
+                        placeholder = { Text(stringResource(R.string.document_form_name_hint)) },
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Words,
                             imeAction = ImeAction.Next
                         ),
                         isError = nameSubmitted && name.isBlank(),
                         supportingText = if (nameSubmitted && name.isBlank()) {
-                            { Text("El nombre del documento es obligatorio") }
+                            { Text(stringResource(R.string.document_form_name_required)) }
                         } else null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -259,8 +260,8 @@ fun DocumentFormScreen(
                     OutlinedTextField(
                         value = category,
                         onValueChange = { category = it },
-                        label = { Text("Categoría") },
-                        placeholder = { Text("Ej. Viajes, salud") },
+                        label = { Text(stringResource(R.string.document_form_category_label)) },
+                        placeholder = { Text(stringResource(R.string.document_form_category_hint)) },
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Words,
                             imeAction = ImeAction.Next
@@ -271,8 +272,8 @@ fun DocumentFormScreen(
                     OutlinedTextField(
                         value = owner,
                         onValueChange = { owner = it },
-                        label = { Text("Propietario") },
-                        placeholder = { Text("Yo") },
+                        label = { Text(stringResource(R.string.document_form_owner_label)) },
+                        placeholder = { Text(stringResource(R.string.document_form_owner_hint)) },
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Words,
                             imeAction = ImeAction.Next
@@ -292,7 +293,7 @@ fun DocumentFormScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Tipo de documento", style = MaterialTheme.typography.labelSmall)
+                                    Text(stringResource(R.string.document_form_type_label), style = MaterialTheme.typography.labelSmall)
                                     Text(type.formLabel(), style = MaterialTheme.typography.bodyLarge)
                                 }
                                 Icon(Icons.Filled.ExpandMore, contentDescription = null)
@@ -312,12 +313,12 @@ fun DocumentFormScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Fechas importantes",
+                    stringResource(R.string.document_form_dates_section),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() }
                 )
-                DateField("Emisión", issueEpoch?.let { LocalDate.ofEpochDay(it) }) { issueEpoch = it?.toEpochDay() }
-                DateField("Vencimiento", expiryEpoch?.let { LocalDate.ofEpochDay(it) }) { expiryEpoch = it?.toEpochDay() }
+                DateField(stringResource(R.string.document_form_issue_date), issueEpoch?.let { LocalDate.ofEpochDay(it) }) { issueEpoch = it?.toEpochDay() }
+                DateField(stringResource(R.string.document_form_expiry_date), expiryEpoch?.let { LocalDate.ofEpochDay(it) }) { expiryEpoch = it?.toEpochDay() }
             }
 
             Card(
@@ -331,7 +332,7 @@ fun DocumentFormScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        "Archivo y notas (opcional)",
+                        stringResource(R.string.document_form_attachment_section),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { heading() }
                     )
@@ -341,13 +342,13 @@ fun DocumentFormScreen(
                     ) {
                         Icon(Icons.Filled.AttachFile, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (fileUri == null) "Adjuntar foto o PDF" else "Archivo listo para guardar")
+                        Text(stringResource(if (fileUri == null) R.string.document_form_attach_file else R.string.document_form_file_ready))
                     }
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
-                        label = { Text("Notas") },
-                        placeholder = { Text("Añade algún detalle útil") },
+                        label = { Text(stringResource(R.string.document_form_notes_label)) },
+                        placeholder = { Text(stringResource(R.string.document_form_notes_hint)) },
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Sentences,
                             imeAction = ImeAction.Done
@@ -361,6 +362,7 @@ fun DocumentFormScreen(
 
             Button(
                 onClick = {
+                    if (isSaving) return@Button
                     nameSubmitted = true
                     if (name.isBlank()) {
                         haptics.perform(AppHapticEvent.Reject)
@@ -370,33 +372,45 @@ fun DocumentFormScreen(
                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
+                    isSaving = true
                     vm.save(documentId, name, category, owner, type, issueEpoch?.let { LocalDate.ofEpochDay(it) }, expiryEpoch?.let { LocalDate.ofEpochDay(it) }, notes, fileUri) {
+                        isSaving = false
                         haptics.perform(AppHapticEvent.Confirm)
                         nav.popBackStack()
                     }
                 },
+                enabled = !isSaving,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Filled.Check, contentDescription = null)
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = LocalContentColor.current
+                    )
+                } else {
+                    Icon(Icons.Filled.Check, contentDescription = null)
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     if (documentId != null) stringResource(R.string.action_save_changes)
-                    else "Guardar documento"
+                    else stringResource(R.string.document_form_save)
                 )
             }
         }
     }
 }
 
-internal fun DocumentType.formLabel(): String = when (this) {
-    DocumentType.LICENCIA -> "Licencia"
-    DocumentType.PASAPORTE -> "Pasaporte"
-    DocumentType.SEGURO_MEDICO -> "Seguro médico"
-    DocumentType.COLEGIATURA -> "Colegiatura"
-    DocumentType.TARJETA -> "Tarjeta"
-    DocumentType.CONTRATO -> "Contrato"
-    DocumentType.OTRO -> "Otro"
-}
+@Composable
+internal fun DocumentType.formLabel(): String = stringResource(when (this) {
+    DocumentType.LICENCIA -> R.string.document_type_license
+    DocumentType.PASAPORTE -> R.string.document_type_passport
+    DocumentType.SEGURO_MEDICO -> R.string.document_type_health_insurance
+    DocumentType.COLEGIATURA -> R.string.document_type_tuition
+    DocumentType.TARJETA -> R.string.document_type_card
+    DocumentType.CONTRATO -> R.string.document_type_contract
+    DocumentType.OTRO -> R.string.document_type_other
+})
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -413,7 +427,7 @@ private fun DateField(label: String, value: LocalDate?, onChange: (LocalDate?) -
                 Text(label, style = MaterialTheme.typography.labelSmall)
                 Text(
                     value?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.getDefault()))
-                        ?: "Seleccionar fecha",
+                        ?: stringResource(R.string.document_form_select_date),
                     style = MaterialTheme.typography.bodyLarge
                 )
             }
@@ -427,15 +441,25 @@ private fun DateField(label: String, value: LocalDate?, onChange: (LocalDate?) -
         DatePickerDialog(
             onDismissRequest = { show = false },
             confirmButton = {
-                TextButton(onClick = {
-                    onChange(state.selectedDateMillis?.let {
-                        java.time.Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                    })
-                    show = false
-                }) { Text("Aceptar") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (value != null) {
+                        TextButton(onClick = {
+                            onChange(null)
+                            show = false
+                        }) {
+                            Text(stringResource(R.string.document_form_remove_date))
+                        }
+                    }
+                    TextButton(onClick = {
+                        onChange(state.selectedDateMillis?.let {
+                            java.time.Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                        })
+                        show = false
+                    }) { Text(stringResource(R.string.document_form_accept)) }
+                }
             },
             dismissButton = {
-                TextButton(onClick = { show = false }) { Text("Cancelar") }
+                TextButton(onClick = { show = false }) { Text(stringResource(R.string.action_cancel)) }
             }
         ) { DatePicker(state = state) }
     }

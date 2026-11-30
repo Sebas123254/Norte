@@ -2,6 +2,7 @@ package com.sierracode.norte.feature.statistics
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -17,18 +18,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -38,6 +41,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.sierracode.norte.R
+import com.sierracode.norte.data.local.entity.ExpenseCategory
 import com.sierracode.norte.feature.expenses.color
 import com.sierracode.norte.feature.expenses.icon
 import com.sierracode.norte.feature.expenses.label
@@ -48,6 +52,19 @@ import com.sierracode.norte.util.withTabularFigures
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
+
+// shortcut: colors repeat after nine custom categories; expand the palette if that becomes common.
+private val customCategoryPalette = listOf(
+    ExpenseCategory.COMIDA,
+    ExpenseCategory.TRANSPORTE,
+    ExpenseCategory.VIVIENDA,
+    ExpenseCategory.EDUCACION,
+    ExpenseCategory.ENTRETENIMIENTO,
+    ExpenseCategory.SALUD,
+    ExpenseCategory.ROPA,
+    ExpenseCategory.IMPUESTOS_FONDO_EMERGENCIA,
+    ExpenseCategory.OTROS
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -292,7 +309,7 @@ private fun MonthComparisonCard(
                 val summaryText = when {
                     isDecrease -> stringResource(R.string.stats_comparison_spent_less, diffMoney)
                     isIncrease -> stringResource(R.string.stats_comparison_spent_more, diffMoney)
-                    else -> "Mismo gasto registrado que el mes anterior."
+                    else -> stringResource(R.string.statistics_ui_same_spending)
                 }
                 Text(
                     text = summaryText,
@@ -326,7 +343,7 @@ private fun MonthComparisonCard(
                     horizontalAlignment = Alignment.End
                 ) {
                     Text(
-                        text = "Este mes",
+                        text = stringResource(R.string.statistics_ui_this_month),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -348,10 +365,11 @@ private fun MonthlyExpensesBarChartCard(
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
     val emptyDotColor = MaterialTheme.colorScheme.outlineVariant
 
     val maxAmount = monthlyExpenses.maxOfOrNull { it.amountCents } ?: 0L
+    val chartHeight = 120.dp
+    var selectedMonthIndex by remember(monthlyExpenses) { mutableStateOf<Int?>(null) }
 
     // Descripción accesible para lectores de pantalla
     val monthlyExpenseDescriptions = monthlyExpenses.map { item ->
@@ -362,9 +380,9 @@ private fun MonthlyExpensesBarChartCard(
         ?.takeIf { it.amountCents > 0L }
         ?.let { stringResource(R.string.stats_chart_max_month_format, it.fullLabel, money(it.amountCents, currency)) }
     val chartContentDescription = buildString {
-        append("Gráfica de barras de gasto mensual. ")
+        append(stringResource(R.string.statistics_ui_monthly_chart_description))
         if (monthlyExpenses.isEmpty() || (maxAmount == 0L)) {
-            append("Sin gastos registrados en el período seleccionado.")
+            append(stringResource(R.string.statistics_ui_no_monthly_expenses))
         } else {
             monthlyExpenseDescriptions.forEach { description ->
                 append(description)
@@ -400,89 +418,68 @@ private fun MonthlyExpensesBarChartCard(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Canvas para la gráfica de barras
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(170.dp)
+                    .horizontalScroll(rememberScrollState())
+                    .semantics { contentDescription = chartContentDescription },
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .semantics {
-                            contentDescription = chartContentDescription
-                        }
-                ) {
-                    val width = size.width
-                    val height = size.height
-
-                    // 1. Líneas de guía horizontal (0%, 50%, 100%)
-                    val steps = 3
-                    for (i in 0 until steps) {
-                        val y = height * (i.toFloat() / (steps - 1))
-                        drawLine(
-                            color = gridColor,
-                            start = Offset(0f, y),
-                            end = Offset(width, y),
-                            strokeWidth = 1.dp.toPx()
-                        )
+                monthlyExpenses.forEachIndexed { index, item ->
+                    val isSelected = selectedMonthIndex == index
+                    val barHeight = if (item.amountCents > 0L && maxAmount > 0L) {
+                        chartHeight * (item.amountCents.toFloat() / maxAmount.toFloat()).coerceIn(0.04f, 1f)
+                    } else {
+                        3.dp
+                    }
+                    val barColor = when {
+                        item.amountCents <= 0L -> emptyDotColor
+                        index == monthlyExpenses.lastIndex -> primaryColor
+                        else -> secondaryColor
                     }
 
-                    if (monthlyExpenses.isNotEmpty()) {
-                        val count = monthlyExpenses.size
-                        val totalGap = (count + 1) * 8.dp.toPx()
-                        val availableForBars = (width - totalGap).coerceAtLeast(count * 6.dp.toPx())
-                        val barWidth = (availableForBars / count).coerceIn(10.dp.toPx(), 44.dp.toPx())
-                        val effectiveSpacing = (width - (barWidth * count)) / (count + 1)
-
-                        val maxCents = if (maxAmount > 0L) maxAmount.toFloat() else 1f
-
-                        monthlyExpenses.forEachIndexed { index, item ->
-                            val x = effectiveSpacing + index * (barWidth + effectiveSpacing)
-                            val isLastMonth = index == monthlyExpenses.lastIndex
-                            val barColor = if (isLastMonth) primaryColor else secondaryColor
-
-                            if (item.amountCents > 0L) {
-                                val proportion = (item.amountCents.toFloat() / maxCents).coerceIn(0.04f, 1f)
-                                val barHeight = proportion * (height - 6.dp.toPx())
-                                val yTop = height - barHeight
-
-                                drawRoundRect(
-                                    color = barColor,
-                                    topLeft = Offset(x, yTop),
-                                    size = Size(barWidth, barHeight),
-                                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                                )
-                            } else {
-                                // Mes vacío = 0: dibujar indicador sutil en la línea base
-                                drawRoundRect(
-                                    color = emptyDotColor,
-                                    topLeft = Offset(x, height - 3.dp.toPx()),
-                                    size = Size(barWidth, 3.dp.toPx()),
-                                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                    Column(
+                        modifier = Modifier.width(80.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(chartHeight + 28.dp)
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = monthlyExpenseDescriptions[index]
+                                    this.selected = isSelected
+                                }
+                                .clickable(role = Role.Button) {
+                                    selectedMonthIndex = if (isSelected) null else index
+                                },
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(28.dp)
+                                    .height(barHeight)
+                                    .background(barColor, MaterialTheme.shapes.small)
+                            )
+                            if (isSelected) {
+                                Text(
+                                    text = money(item.amountCents, currency),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .align(Alignment.BottomCenter)
+                                        .offset(y = -(barHeight + 4.dp)),
+                                    style = MaterialTheme.typography.labelSmall.withTabularFigures(),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Etiquetas de meses debajo de las barras
-            if (monthlyExpenses.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    monthlyExpenses.forEach { item ->
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = item.monthLabel,
                             style = MaterialTheme.typography.labelSmall,
                             textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -507,9 +504,9 @@ private fun CategoryDistributionCard(
         )
     }
     val cardContentDescription = buildString {
-        append("Gráfica circular de distribución de gastos por categoría. ")
+        append(stringResource(R.string.statistics_ui_category_chart_description))
         if (distribution.isEmpty()) {
-            append("Sin gastos registrados en el período.")
+            append(stringResource(R.string.statistics_ui_no_period_expenses))
         } else {
             categoryDescriptions.forEach { description ->
                 append(description)
@@ -560,8 +557,15 @@ private fun CategoryDistributionCard(
                 }
             } else {
                 // Gráfica de Dona en Canvas con descripción accesible
-                // Preparar colores de cada categoría en el contexto Composable
-                val categoryColors = distribution.map { it.category.color() }
+                val customColors = customCategoryPalette.map { it.color() }
+                var customColorIndex = 0
+                val categoryColors = distribution.map { item ->
+                    if (item.customName != null) {
+                        customColors[customColorIndex++ % customColors.size]
+                    } else {
+                        item.category.color()
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

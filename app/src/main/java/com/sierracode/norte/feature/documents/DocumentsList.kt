@@ -174,13 +174,13 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
                 OutlinedTextField(
                     value = searchText,
                     onValueChange = { searchText = it },
-                    placeholder = { Text("Buscar documentos") },
+                    placeholder = { Text(stringResource(R.string.documents_search_hint)) },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     trailingIcon = {
                         if (searchText.isNotEmpty()) {
                             IconButton(onClick = { searchText = "" }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Limpiar búsqueda")
+                                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.documents_search_clear))
                             }
                         }
                     },
@@ -199,7 +199,7 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
                     FilterChip(
                         selected = typeFilter == null,
                         onClick = { typeFilter = null },
-                        label = { Text("Todos los tipos") }
+                        label = { Text(stringResource(R.string.documents_filter_all_types)) }
                     )
                     DocumentType.entries.forEach { type ->
                         FilterChip(
@@ -219,7 +219,7 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
                     FilterChip(
                         selected = statusFilter == null,
                         onClick = { statusFilter = null },
-                        label = { Text("Todos los estados") }
+                        label = { Text(stringResource(R.string.documents_filter_all_statuses)) }
                     )
                     DocumentStatus.entries.forEach { status ->
                         FilterChip(
@@ -251,12 +251,12 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("No hay documentos que coincidan con los filtros", style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.documents_filter_no_matches), style = MaterialTheme.typography.bodyLarge)
                         Button(onClick = {
                             searchText = ""
                             typeFilter = null
                             statusFilter = null
-                        }) { Text("Limpiar filtros") }
+                        }) { Text(stringResource(R.string.documents_filter_clear)) }
                     }
                 } else {
                     LazyColumn(
@@ -298,18 +298,20 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
     }
 }
 
-private fun DocumentType.filterLabel(): String = when (this) {
-    DocumentType.LICENCIA -> "Licencia"
-    DocumentType.PASAPORTE -> "Pasaporte"
-    DocumentType.SEGURO_MEDICO -> "Seguro médico"
-    DocumentType.COLEGIATURA -> "Colegiatura"
-    DocumentType.TARJETA -> "Tarjeta"
-    DocumentType.CONTRATO -> "Contrato"
-    DocumentType.OTRO -> "Otro"
-}
+@Composable
+private fun DocumentType.filterLabel(): String = stringResource(when (this) {
+    DocumentType.LICENCIA -> R.string.document_type_license
+    DocumentType.PASAPORTE -> R.string.document_type_passport
+    DocumentType.SEGURO_MEDICO -> R.string.document_type_health_insurance
+    DocumentType.COLEGIATURA -> R.string.document_type_tuition
+    DocumentType.TARJETA -> R.string.document_type_card
+    DocumentType.CONTRATO -> R.string.document_type_contract
+    DocumentType.OTRO -> R.string.document_type_other
+})
 
-private fun DocumentStatus.filterLabel(): String = when (this) {
-    DocumentStatus.VIGENTE -> "Vigentes"
-    DocumentStatus.POR_VENCER -> "Por vencer"
-    DocumentStatus.VENCIDO -> "Vencidos"
-}
+@Composable
+private fun DocumentStatus.filterLabel(): String = stringResource(when (this) {
+    DocumentStatus.VIGENTE -> R.string.document_status_current
+    DocumentStatus.POR_VENCER -> R.string.document_status_expiring
+    DocumentStatus.VENCIDO -> R.string.document_status_expired
+})

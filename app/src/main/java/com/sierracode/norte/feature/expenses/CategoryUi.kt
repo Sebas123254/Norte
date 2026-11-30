@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.sierracode.norte.R
+import com.sierracode.norte.data.local.entity.Expense
 import com.sierracode.norte.data.local.entity.ExpenseCategory
 import com.sierracode.norte.data.local.entity.PaymentMethod
 import com.sierracode.norte.data.local.entity.TransactionType
@@ -38,6 +39,14 @@ fun ExpenseCategory.label(): String = when (this) {
     ExpenseCategory.IMPUESTOS_FONDO_EMERGENCIA -> stringResource(R.string.expenses_category_impuestos_fondo)
     ExpenseCategory.OTROS                      -> stringResource(R.string.expenses_category_otros)
 }
+
+@Composable
+fun Expense.categoryLabel(): String =
+    if (category == ExpenseCategory.OTROS && !customCategoryName.isNullOrBlank()) {
+        customCategoryName.trim()
+    } else {
+        category.label()
+    }
 
 @Composable
 fun ExpenseCategory.color(): Color = when (this) {

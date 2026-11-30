@@ -75,24 +75,27 @@ fun NorteNavHost(
         current == "debts/add" -> Route.Debts.route
         else -> current
     }
+    val showBottomBar = bottomItems.any { it.route == current }
 
     Scaffold(
         bottomBar = {
-            NavigationBar {
-                bottomItems.forEach { item ->
-                    val labelText = stringResource(item.labelRes)
-                    NavigationBarItem(
-                        selected = selectedRoute == item.route,
-                        onClick = {
-                            nav.navigate(item.route) {
-                                popUpTo(nav.graph.startDestinationId) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(item.icon, contentDescription = labelText) },
-                        label = { Text(labelText) }
-                    )
+            if (showBottomBar) {
+                NavigationBar {
+                    bottomItems.forEach { item ->
+                        val labelText = stringResource(item.labelRes)
+                        NavigationBarItem(
+                            selected = selectedRoute == item.route,
+                            onClick = {
+                                nav.navigate(item.route) {
+                                    popUpTo(nav.graph.startDestinationId) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(item.icon, contentDescription = labelText) },
+                            label = { Text(labelText) }
+                        )
+                    }
                 }
             }
         }

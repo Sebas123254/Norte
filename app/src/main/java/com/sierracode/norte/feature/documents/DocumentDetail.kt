@@ -133,7 +133,7 @@ fun DocumentDetailScreen(
                 UiState.Loading -> UiStateLoadingCards(count = 1)
                 is UiState.Error -> UiStateErrorContent(state.message, vm::retry)
                 UiState.Empty -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("No se encontró este documento.", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.document_detail_not_found), style = MaterialTheme.typography.bodyLarge)
                     TextButton(onClick = { nav.popBackStack() }) { Text(stringResource(R.string.action_back)) }
                 }
                 is UiState.Loaded -> {
@@ -150,10 +150,10 @@ fun DocumentDetailScreen(
                             Text(stringResource(R.string.documents_detail_category, document.category), style = MaterialTheme.typography.bodyMedium)
                             Text(stringResource(R.string.documents_detail_status, 
                                 when (document.computedStatus()) {
-                                    DocumentStatus.VIGENTE -> "Vigente"
-                                    DocumentStatus.POR_VENCER -> "Por vencer"
-                                    DocumentStatus.VENCIDO -> "Vencido"
-                                    else -> "Desconocido"
+                                    DocumentStatus.VIGENTE -> stringResource(R.string.document_status_current_singular)
+                                    DocumentStatus.POR_VENCER -> stringResource(R.string.document_status_expiring_singular)
+                                    DocumentStatus.VENCIDO -> stringResource(R.string.document_status_expired_singular)
+                                    else -> stringResource(R.string.document_status_unknown)
                                 }
                             ), style = MaterialTheme.typography.bodyMedium)
                             document.issueDateEpochDay?.let {
@@ -176,7 +176,7 @@ fun DocumentDetailScreen(
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text(stringResource(R.string.action_delete)) },
-            text = { Text("¿Eliminar documento?") },
+            text = { Text(stringResource(R.string.document_detail_delete_confirmation)) },
             confirmButton = {
                 TextButton(onClick = {
                     vm.delete(currentDoc) {
@@ -205,12 +205,12 @@ private fun AttachmentCard(uri: String) {
     }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Adjunto:", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.document_detail_attachment), style = MaterialTheme.typography.titleMedium)
             if (isPdf) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Description, contentDescription = "PDF")
                     Spacer(Modifier.width(8.dp))
-                    Text("Documento PDF", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.document_detail_pdf_file), style = MaterialTheme.typography.bodyMedium)
                 }
                 OutlinedButton(onClick = {
                     try {
@@ -225,17 +225,17 @@ private fun AttachmentCard(uri: String) {
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         context.startActivity(intent)
                     } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(context, "No hay una app para abrir PDF", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.document_detail_pdf_app_missing), Toast.LENGTH_SHORT).show()
                     } catch (_: SecurityException) {
-                        Toast.makeText(context, "No hay una app para abrir PDF", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.document_detail_pdf_app_missing), Toast.LENGTH_SHORT).show()
                     }
                 }) {
-                    Text("Abrir PDF")
+                    Text(stringResource(R.string.document_detail_open_pdf))
                 }
             } else {
                 AsyncImage(
                     model = uri,
-                    contentDescription = "Documento escaneado",
+                    contentDescription = stringResource(R.string.document_detail_scanned_image),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxWidth()

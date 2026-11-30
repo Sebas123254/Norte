@@ -16,6 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.sierracode.norte.R
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -39,7 +41,7 @@ fun FilterPanelToggle(
             Icon(Icons.Filled.FilterList, contentDescription = null)
         }
         Spacer(Modifier.width(8.dp))
-        Text(if (expanded) "Ocultar filtros" else "Mostrar filtros")
+        Text(stringResource(if (expanded) R.string.filter_panel_hide_filters else R.string.filter_panel_show_filters))
         Spacer(Modifier.weight(1f))
         Icon(
             imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,

@@ -89,11 +89,12 @@ enum class GoalStatusFilter {
     COMPLETADAS
 }
 
-fun GoalPriority.label(): String = when (this) {
-    GoalPriority.ALTA -> "Alta"
-    GoalPriority.MEDIA -> "Media"
-    GoalPriority.BAJA -> "Baja"
-}
+@Composable
+fun GoalPriority.label(): String = stringResource(when (this) {
+    GoalPriority.ALTA -> R.string.goal_ui_priority_high
+    GoalPriority.MEDIA -> R.string.goal_ui_priority_medium
+    GoalPriority.BAJA -> R.string.goal_ui_priority_low
+})
 
 @Composable
 fun GoalPriority.color(): Color = when (this) {
@@ -109,11 +110,12 @@ fun GoalPriority.containerColor(): Color = when (this) {
     GoalPriority.BAJA -> ExtendedTheme.successContainer
 }
 
-fun GoalStatus.label(): String = when (this) {
-    GoalStatus.PENDIENTE -> "Pendiente"
-    GoalStatus.EN_PROGRESO -> "En progreso"
-    GoalStatus.COMPLETADO -> "Completada"
-}
+@Composable
+fun GoalStatus.label(): String = stringResource(when (this) {
+    GoalStatus.PENDIENTE -> R.string.goal_ui_status_pending
+    GoalStatus.EN_PROGRESO -> R.string.goal_ui_status_in_progress
+    GoalStatus.COMPLETADO -> R.string.goal_ui_status_completed
+})
 
 @Composable
 fun GoalStatus.color(): Color = when (this) {
@@ -375,7 +377,7 @@ fun GoalsScreen(
                 )
             } else {
                 TopAppBar(
-                    title = { Text("Metas de Ahorro") }
+                    title = { Text(stringResource(R.string.goal_ui_screen_title)) }
                 )
             }
         },
@@ -383,8 +385,8 @@ fun GoalsScreen(
             if (!selection.isActive) {
                 ExtendedFloatingActionButton(
                     onClick = { nav.navigate("goals/create") },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = "Nueva meta") },
-                    text = { Text("Nueva meta") }
+                    icon = { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.goal_ui_new_goal)) },
+                    text = { Text(stringResource(R.string.goal_ui_new_goal)) }
                 )
             }
         }
@@ -453,7 +455,7 @@ fun GoalsScreen(
                     FilterChip(
                         selected = filterPriority == null,
                         onClick = { vm.setFilterPriority(null) },
-                        label = { Text("Cualquier prioridad") }
+                        label = { Text(stringResource(R.string.goal_ui_any_priority)) }
                     )
                     GoalPriority.entries.forEach { priority ->
                         FilterChip(
@@ -480,8 +482,8 @@ fun GoalsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Icon(Icons.Filled.Savings, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Aún no tienes metas", style = MaterialTheme.typography.titleMedium)
-                    Button(onClick = { nav.navigate("goals/create") }) { Text("Crear meta") }
+                    Text(stringResource(R.string.goal_ui_empty), style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { nav.navigate("goals/create") }) { Text(stringResource(R.string.goal_ui_create_goal)) }
                 }
                 is UiState.Loaded<*> -> if (filteredItems.isEmpty()) {
                     Column(
@@ -489,11 +491,11 @@ fun GoalsScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("No hay metas que coincidan con los filtros", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.goal_ui_no_filter_matches), style = MaterialTheme.typography.titleMedium)
                         Button(onClick = {
                             vm.setFilterStatus(GoalStatusFilter.TODAS)
                             vm.setFilterPriority(null)
-                        }) { Text("Limpiar filtros") }
+                        }) { Text(stringResource(R.string.goal_ui_clear_filters)) }
                     }
                 } else {
                     LazyColumn(
@@ -590,14 +592,14 @@ private fun GoalCard(
 
                 Box {
                     IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "Opciones")
+                        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.shared_more_options))
                     }
                     DropdownMenu(
                         expanded = menuOpen,
                         onDismissRequest = { menuOpen = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Ver detalle") },
+                            text = { Text(stringResource(R.string.goal_ui_view_details)) },
                             onClick = {
                                 menuOpen = false
                                 onClick()
@@ -605,7 +607,7 @@ private fun GoalCard(
                             leadingIcon = { Icon(Icons.Filled.Visibility, contentDescription = null) }
                         )
                         DropdownMenuItem(
-                            text = { Text("Editar") },
+                            text = { Text(stringResource(R.string.action_edit)) },
                             onClick = {
                                 menuOpen = false
                                 onEdit()
@@ -613,7 +615,7 @@ private fun GoalCard(
                             leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) }
                         )
                         DropdownMenuItem(
-                            text = { Text("Eliminar") },
+                            text = { Text(stringResource(R.string.action_delete)) },
                             onClick = {
                                 menuOpen = false
                                 onDelete()
@@ -665,7 +667,7 @@ private fun GoalCard(
                         else ExtendedTheme.warningContainer
                     ) {
                         Text(
-                            text = if (daysLeft >= 0) stringResource(R.string.common_days_left_format, daysLeft) else "Venció",
+                            text = if (daysLeft >= 0) stringResource(R.string.common_days_left_format, daysLeft) else stringResource(R.string.goal_ui_expired),
                             color = if (daysLeft >= 0) ExtendedTheme.onSuccessContainer
                             else ExtendedTheme.onWarningContainer,
                             style = MaterialTheme.typography.labelSmall,
@@ -776,15 +778,16 @@ fun GoalDetailScreen(
     val coroutineScope = rememberCoroutineScope()
     val currentGoal = goal ?: deletedGoalSnapshot
     val undoLabel = stringResource(R.string.action_undo)
+    val purchaseCompletedMessage = stringResource(R.string.goal_ui_purchase_completed)
 
     if (currentGoal == null) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Detalle de Meta") },
+                    title = { Text(stringResource(R.string.goal_ui_detail_title)) },
                     navigationIcon = {
                         IconButton(onClick = { nav.popBackStack() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Regresar")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                         }
                     }
                 )
@@ -834,19 +837,19 @@ fun GoalDetailScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Detalle de Meta") },
+                title = { Text(stringResource(R.string.goal_ui_detail_title)) },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Regresar")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
                 actions = {
                     if (!deletionPending) {
                         IconButton(onClick = { nav.navigate("goals/edit/${currentGoal.id}") }) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Editar")
+                            Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.action_edit))
                         }
                         IconButton(onClick = ::deleteGoalWithUndo) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Eliminar")
+                            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.action_delete))
                         }
                     }
                 }
@@ -967,7 +970,7 @@ fun GoalDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Progreso de ahorro",
+                            text = stringResource(R.string.goal_ui_savings_progress),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -998,7 +1001,7 @@ fun GoalDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
-                            Text("Ahorrado", style = MaterialTheme.typography.labelSmall)
+                            Text(stringResource(R.string.goal_ui_saved_amount), style = MaterialTheme.typography.labelSmall)
                             Text(
                                 text = money(currentGoal.currentAmountCents, currency),
                                 style = MaterialTheme.typography.titleMedium.withTabularFigures(),
@@ -1008,7 +1011,7 @@ fun GoalDetailScreen(
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             val remaining = maxOf(0L, currentGoal.targetAmountCents - currentGoal.currentAmountCents)
-                            Text("Por ahorrar", style = MaterialTheme.typography.labelSmall)
+                            Text(stringResource(R.string.goal_ui_remaining_amount), style = MaterialTheme.typography.labelSmall)
                             Text(
                                 text = money(remaining, currency),
                                 style = MaterialTheme.typography.titleMedium.withTabularFigures(),
@@ -1017,7 +1020,7 @@ fun GoalDetailScreen(
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("Objetivo", style = MaterialTheme.typography.labelSmall)
+                            Text(stringResource(R.string.goal_ui_target_amount), style = MaterialTheme.typography.labelSmall)
                             Text(
                                 text = money(currentGoal.targetAmountCents, currency),
                                 style = MaterialTheme.typography.titleMedium.withTabularFigures(),
@@ -1053,7 +1056,7 @@ fun GoalDetailScreen(
                         Spacer(modifier = Modifier.width(16.dp))
                         Column {
                             Text(
-                                text = "Ahorro sugerido por mes",
+                                text = stringResource(R.string.goal_ui_suggested_savings),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
@@ -1088,7 +1091,7 @@ fun GoalDetailScreen(
                     ) {
                         Icon(Icons.Filled.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Abonar")
+                        Text(stringResource(R.string.goal_ui_deposit_action))
                     }
 
                     OutlinedButton(
@@ -1098,7 +1101,7 @@ fun GoalDetailScreen(
                     ) {
                         Icon(Icons.Filled.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Retirar")
+                        Text(stringResource(R.string.goal_ui_withdraw_action))
                     }
                 }
 
@@ -1111,7 +1114,7 @@ fun GoalDetailScreen(
                 ) {
                     Icon(Icons.Filled.ShoppingCart, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Ya la compré", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.goal_ui_already_purchased), fontWeight = FontWeight.Bold)
                 }
             } else {
                 Surface(
@@ -1132,13 +1135,13 @@ fun GoalDetailScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "¡Meta completada!",
+                                text = stringResource(R.string.goal_ui_goal_completed_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = ExtendedTheme.onSuccessContainer
                             )
                             Text(
-                                text = "Esta meta ha sido alcanzada y registrada como gasto.",
+                                text = stringResource(R.string.goal_ui_goal_completed_message),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ExtendedTheme.success
                             )
@@ -1162,7 +1165,7 @@ fun GoalDetailScreen(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                 ) {
                     Text(
-                        text = "Aún no hay movimientos de ahorro registrados.\nUsa los botones de arriba para abonar o retirar.",
+                        text = stringResource(R.string.goal_ui_empty_movements),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp)
@@ -1182,13 +1185,13 @@ fun GoalDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Fecha y concepto",
+                                text = stringResource(R.string.goal_ui_date_and_concept),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = "Monto",
+                                text = stringResource(R.string.goal_ui_amount),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1223,7 +1226,7 @@ fun GoalDetailScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = movement.description?.takeIf { it.isNotBlank() }
-                                            ?: if (isPositive) "Abono de ahorro" else "Retiro de ahorro",
+                                            ?: stringResource(if (isPositive) R.string.goal_ui_savings_deposit else R.string.goal_ui_savings_withdrawal),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium
                                     )
@@ -1255,8 +1258,8 @@ fun GoalDetailScreen(
     // Diálogo Abonar
     if (showDepositDialog) {
         SavingsMovementDialog(
-            title = "Abonar a la meta",
-            confirmButtonText = "Abonar",
+            title = stringResource(R.string.goal_ui_deposit_dialog_title),
+            confirmButtonText = stringResource(R.string.goal_ui_deposit_action),
             currency = currency,
             onDismiss = { showDepositDialog = false },
             onConfirm = { amountCents, note ->
@@ -1275,8 +1278,8 @@ fun GoalDetailScreen(
     // Diálogo Retirar
     if (showWithdrawDialog) {
         SavingsMovementDialog(
-            title = "Retirar de la meta",
-            confirmButtonText = "Retirar",
+            title = stringResource(R.string.goal_ui_withdraw_dialog_title),
+            confirmButtonText = stringResource(R.string.goal_ui_withdraw_action),
             currency = currency,
             maxAmountCents = currentGoal.currentAmountCents,
             onDismiss = { showWithdrawDialog = false },
@@ -1299,7 +1302,7 @@ fun GoalDetailScreen(
         AlertDialog(
             onDismissRequest = { showBuyConfirmDialog = false },
             icon = { Icon(Icons.Filled.ShoppingCart, contentDescription = null, tint = ExtendedTheme.success) },
-            title = { Text("¿Marcar meta como comprada?") },
+            title = { Text(stringResource(R.string.goal_ui_mark_purchased_title)) },
             text = {
                 Column {
                     Text(
@@ -1317,12 +1320,12 @@ fun GoalDetailScreen(
                         vm.completeGoalWithExpense(currentGoal.id, currency)
                         showBuyConfirmDialog = false
                         coroutineScope.launch {
-                            snackbarHostState.showSnackbar("¡Gasto registrado y meta completada!")
+                            snackbarHostState.showSnackbar(purchaseCompletedMessage)
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ExtendedTheme.success)
                 ) {
-                    Text("Confirmar compra")
+                    Text(stringResource(R.string.goal_ui_confirm_purchase))
                 }
             },
             dismissButton = {
@@ -1350,6 +1353,8 @@ private fun SavingsMovementDialog(
     var amountText by remember { mutableStateOf("") }
     var noteText by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
+    val invalidAmountMessage = stringResource(R.string.goal_ui_invalid_amount)
+    val amountExceedsMessage = stringResource(R.string.goal_ui_withdraw_amount_exceeds)
     val haptics = rememberAppHaptics()
 
     AlertDialog(
@@ -1363,7 +1368,7 @@ private fun SavingsMovementDialog(
                         amountText = sanitizeDecimalInput(it, 2)
                         errorText = null
                     },
-                    label = { Text("Monto") },
+                    label = { Text(stringResource(R.string.goal_ui_amount)) },
                     prefix = { Text(currency) },
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Decimal,
@@ -1408,7 +1413,7 @@ private fun SavingsMovementDialog(
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
-                    label = { Text("Concepto o motivo (opcional)") },
+                    label = { Text(stringResource(R.string.goal_ui_note_optional)) },
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
                         imeAction = ImeAction.Done
@@ -1424,12 +1429,12 @@ private fun SavingsMovementDialog(
                 onClick = {
                     val cents = parseMoneyToCents(amountText)
                     if (cents == null || cents <= 0L) {
-                        errorText = "Ingresa un monto válido mayor a 0"
+                        errorText = invalidAmountMessage
                         haptics.perform(AppHapticEvent.Reject)
                         return@Button
                     }
                     if (maxAmountCents != null && cents > maxAmountCents) {
-                        errorText = "El monto excede lo ahorrado actualmente"
+                        errorText = amountExceedsMessage
                         haptics.perform(AppHapticEvent.Reject)
                         return@Button
                     }
@@ -1472,6 +1477,7 @@ fun AddEditGoalScreen(
     var targetDate by remember { mutableStateOf<LocalDate?>(null) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var loaded by rememberSaveable { mutableStateOf(false) }
+    var isSaving by rememberSaveable { mutableStateOf(false) }
 
     var titleError by remember { mutableStateOf(false) }
     var amountError by remember { mutableStateOf(false) }
@@ -1500,10 +1506,10 @@ fun AddEditGoalScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (goalId == null) "Nueva meta" else "Editar meta") },
+                title = { Text(stringResource(if (goalId == null) R.string.goal_ui_new_goal else R.string.goal_ui_edit_goal)) },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Regresar")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 }
             )
@@ -1520,12 +1526,12 @@ fun AddEditGoalScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    if (goalId == null) "Dale forma a tu próxima meta" else "Ajusta tu meta",
+                    stringResource(if (goalId == null) R.string.goal_ui_new_headline else R.string.goal_ui_edit_headline),
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.semantics { heading() }
                 )
                 Text(
-                    "Define qué quieres lograr y cuánto necesitas para conseguirlo.",
+                    stringResource(R.string.goal_ui_form_intro),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1542,7 +1548,7 @@ fun AddEditGoalScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        "Tu objetivo",
+                        stringResource(R.string.goal_ui_objective_section),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.semantics { heading() }
@@ -1557,11 +1563,11 @@ fun AddEditGoalScreen(
                             capitalization = KeyboardCapitalization.Words,
                             imeAction = ImeAction.Next
                         ),
-                        label = { Text("¿Qué quieres lograr? *") },
-                        placeholder = { Text("Ej. Viaje, laptop, fondo de emergencia") },
+                        label = { Text(stringResource(R.string.goal_ui_title_label)) },
+                        placeholder = { Text(stringResource(R.string.goal_ui_title_hint)) },
                         isError = titleError,
                         supportingText = if (titleError) {
-                            { Text("El título es obligatorio", color = MaterialTheme.colorScheme.error) }
+                            { Text(stringResource(R.string.goal_ui_title_required), color = MaterialTheme.colorScheme.error) }
                         } else null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -1572,7 +1578,7 @@ fun AddEditGoalScreen(
                             targetAmountText = sanitizeDecimalInput(it, 2)
                             amountError = false
                         },
-                        label = { Text("Monto objetivo *") },
+                        label = { Text(stringResource(R.string.goal_ui_target_label)) },
                         prefix = { Text(currency) },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Decimal,
@@ -1583,9 +1589,9 @@ fun AddEditGoalScreen(
                         supportingText = {
                             Text(
                                 if (amountError) {
-                                    "Ingresa un monto objetivo válido mayor a 0"
+                                    stringResource(R.string.goal_ui_target_amount_invalid)
                                 } else {
-                                    "El total que quieres alcanzar."
+                                    stringResource(R.string.goal_ui_target_amount_helper)
                                 }
                             )
                         },
@@ -1606,7 +1612,7 @@ fun AddEditGoalScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "Ahorro inicial",
+                        stringResource(R.string.goal_ui_initial_savings_section),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { heading() }
                     )
@@ -1616,7 +1622,7 @@ fun AddEditGoalScreen(
                             currentAmountText = sanitizeDecimalInput(it, 2)
                             currentAmountError = false
                         },
-                        label = { Text("¿Cuánto has ahorrado?") },
+                        label = { Text(stringResource(R.string.goal_ui_current_savings_label)) },
                         placeholder = { Text("0") },
                         prefix = { Text(currency) },
                         keyboardOptions = KeyboardOptions(
@@ -1627,9 +1633,9 @@ fun AddEditGoalScreen(
                         supportingText = {
                             Text(
                                 if (currentAmountError) {
-                                    "Ingresa un monto válido no negativo"
+                                    stringResource(R.string.goal_ui_current_savings_invalid)
                                 } else {
-                                    "Déjalo en 0 si todavía no has empezado."
+                                    stringResource(R.string.goal_ui_current_savings_helper)
                                 }
                             )
                         },
@@ -1641,11 +1647,11 @@ fun AddEditGoalScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Personaliza tu meta",
+                    stringResource(R.string.goal_ui_customize_section),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() }
                 )
-                Text("Prioridad", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.goal_ui_priority), style = MaterialTheme.typography.labelMedium)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1661,7 +1667,7 @@ fun AddEditGoalScreen(
                 }
 
                 if (goalId != null) {
-                    Text("Estado", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.goal_ui_status), style = MaterialTheme.typography.labelMedium)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1694,9 +1700,9 @@ fun AddEditGoalScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Fecha objetivo", style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.goal_ui_target_date), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Calcula cuánto ahorrar cada mes.",
+                                stringResource(R.string.goal_ui_target_date_helper),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1725,7 +1731,7 @@ fun AddEditGoalScreen(
                                         R.string.goals_date_display_format,
                                         it.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.getDefault()))
                                     )
-                                } ?: "Seleccionar fecha"
+                                } ?: stringResource(R.string.goal_ui_select_date)
                             )
                         }
                     }
@@ -1743,14 +1749,14 @@ fun AddEditGoalScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "Un detalle que te motive (opcional)",
+                        stringResource(R.string.goal_ui_motivation_section),
                         style = MaterialTheme.typography.titleSmall
                     )
                     OutlinedTextField(
                         value = description,
                         onValueChange = { description = it },
-                        label = { Text("Descripción o notas") },
-                        placeholder = { Text("¿Por qué es importante para ti?") },
+                        label = { Text(stringResource(R.string.goal_ui_description_label)) },
+                        placeholder = { Text(stringResource(R.string.goal_ui_description_hint)) },
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Sentences,
                             imeAction = ImeAction.Done
@@ -1764,6 +1770,7 @@ fun AddEditGoalScreen(
 
             Button(
                 onClick = {
+                    if (isSaving) return@Button
                     val targetCents = parseMoneyToCents(targetAmountText)
                     val currentCents = if (currentAmountText.isBlank()) 0L else parseMoneyToCents(currentAmountText)
 
@@ -1782,6 +1789,7 @@ fun AddEditGoalScreen(
                     }
 
                     if (!hasError && targetCents != null && currentCents != null) {
+                        isSaving = true
                         vm.saveGoal(
                             id = goalId,
                             title = title,
@@ -1792,6 +1800,7 @@ fun AddEditGoalScreen(
                             status = status,
                             targetDateEpochDay = if (hasTargetDate) targetDate?.toEpochDay() else null,
                             onDone = {
+                                isSaving = false
                                 haptics.perform(AppHapticEvent.Confirm)
                                 nav.popBackStack()
                             }
@@ -1800,11 +1809,20 @@ fun AddEditGoalScreen(
                         haptics.perform(AppHapticEvent.Reject)
                     }
                 },
+                enabled = !isSaving,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Filled.Check, contentDescription = null)
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = LocalContentColor.current
+                    )
+                } else {
+                    Icon(Icons.Filled.Check, contentDescription = null)
+                }
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(if (goalId == null) "Crear meta" else "Guardar cambios")
+                Text(stringResource(if (goalId == null) R.string.goal_ui_create_goal else R.string.action_save_changes))
             }
         }
     }
@@ -1826,7 +1844,7 @@ fun AddEditGoalScreen(
                         showDatePicker = false
                     }
                 ) {
-                    Text("Aceptar")
+                    Text(stringResource(R.string.goal_ui_accept))
                 }
             },
             dismissButton = {

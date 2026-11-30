@@ -117,10 +117,10 @@ fun ExpensesScreen(
                 )
             } else {
                 TopAppBar(
-                    title = { Text("Gastos") },
+                    title = { Text(stringResource(R.string.nav_expenses)) },
                     actions = {
                         IconButton(onClick = { nav.navigate(com.sierracode.norte.ui.Route.Statistics.route) }) {
-                            Icon(Icons.Filled.BarChart, contentDescription = "Estadísticas")
+                            Icon(Icons.Filled.BarChart, contentDescription = stringResource(R.string.expense_ui_statistics))
                         }
                         totals?.let { value ->
                             Text(
@@ -140,7 +140,7 @@ fun ExpensesScreen(
                 ExtendedFloatingActionButton(
                     onClick = { nav.navigate("expenses/add") },
                     icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text("Nuevo") }
+                    text = { Text(stringResource(R.string.expense_ui_new)) }
                 )
             }
         }
@@ -164,7 +164,7 @@ fun ExpensesScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = vm::setQuery,
-                    placeholder = { Text("Buscar por texto o monto…") },
+                    placeholder = { Text(stringResource(R.string.expense_ui_search_hint)) },
                     leadingIcon = { Icon(Icons.Filled.Search, null) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     trailingIcon = {
@@ -186,11 +186,11 @@ fun ExpensesScreen(
                         .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(monthFilter is MonthFilter.All, "Todos") { vm.setMonth(MonthFilter.All) }
-                    FilterChip(monthFilter is MonthFilter.ThisMonth, "Este mes") {
+                    FilterChip(monthFilter is MonthFilter.All, stringResource(R.string.expense_ui_all_months)) { vm.setMonth(MonthFilter.All) }
+                    FilterChip(monthFilter is MonthFilter.ThisMonth, stringResource(R.string.expense_ui_this_month)) {
                         vm.setMonth(if (monthFilter is MonthFilter.ThisMonth) MonthFilter.All else MonthFilter.ThisMonth)
                     }
-                    FilterChip(monthFilter is MonthFilter.LastMonth, "Mes anterior") {
+                    FilterChip(monthFilter is MonthFilter.LastMonth, stringResource(R.string.expense_ui_last_month)) {
                         vm.setMonth(if (monthFilter is MonthFilter.LastMonth) MonthFilter.All else MonthFilter.LastMonth)
                     }
                 }
@@ -201,7 +201,7 @@ fun ExpensesScreen(
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(categoryFilter == null, "Todas") { vm.setCategory(null) }
+                    FilterChip(categoryFilter == null, stringResource(R.string.expense_ui_all_categories)) { vm.setCategory(null) }
                     ExpenseCategory.entries.forEach { cat ->
                         FilterChip(
                             selected = categoryFilter == cat,
@@ -228,15 +228,15 @@ fun ExpensesScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            if (activeFilterCount > 0) "No hay movimientos que coincidan"
-                            else "Aún no tienes movimientos",
+                            if (activeFilterCount > 0) stringResource(R.string.expense_ui_no_filter_matches)
+                            else stringResource(R.string.expense_ui_empty),
                             style = MaterialTheme.typography.titleMedium
                         )
                         Button(onClick = {
                             if (activeFilterCount > 0) vm.clearFilters()
                             else nav.navigate("expenses/add")
                         }) {
-                            Text(if (activeFilterCount > 0) "Limpiar filtros" else "Agregar movimiento")
+                            Text(stringResource(if (activeFilterCount > 0) R.string.expense_ui_clear_filters else R.string.expense_ui_add_transaction))
                         }
                     }
                 }
@@ -289,13 +289,13 @@ private fun TotalsCard(totals: FilterTotals, currency: String) {
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text("Total del filtro", style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.expense_ui_filtered_total), style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(
                     modifier = Modifier.semantics(mergeDescendants = true) {}
                 ) {
-                    Text("Gastos", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.expense_ui_expenses), style = MaterialTheme.typography.labelSmall)
                     Text(
                         formatMoney(totals.expenses, currency),
                         style = MaterialTheme.typography.titleMedium.withTabularFigures(),
@@ -305,7 +305,7 @@ private fun TotalsCard(totals: FilterTotals, currency: String) {
                 Column(
                     modifier = Modifier.semantics(mergeDescendants = true) {}
                 ) {
-                    Text("Ingresos", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.expense_ui_income), style = MaterialTheme.typography.labelSmall)
                     Text(
                         formatMoney(totals.incomes, currency),
                         style = MaterialTheme.typography.titleMedium.withTabularFigures(),
@@ -316,7 +316,7 @@ private fun TotalsCard(totals: FilterTotals, currency: String) {
                     modifier = Modifier.semantics(mergeDescendants = true) {},
                     horizontalAlignment = Alignment.End
                 ) {
-                    Text("Balance", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.expense_ui_balance), style = MaterialTheme.typography.labelSmall)
                     Text(
                         formatMoney(totals.balance, currency),
                         style = MaterialTheme.typography.titleMedium.withTabularFigures(),
@@ -377,7 +377,7 @@ private fun ExpenseRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    expense.merchant?.takeIf { it.isNotBlank() } ?: expense.displayCategory,
+                    expense.merchant?.takeIf { it.isNotBlank() } ?: expense.categoryLabel(),
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -385,7 +385,7 @@ private fun ExpenseRow(
                 Text(
                     stringResource(
                         R.string.expenses_card_category_date_format,
-                        expense.displayCategory,
+                        expense.categoryLabel(),
                         LocalDate.ofEpochDay(expense.dateEpochDay)
                     ),
                     style = MaterialTheme.typography.bodySmall,
@@ -406,12 +406,12 @@ private fun ExpenseRow(
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
-                        text = { Text("Editar") },
+                        text = { Text(stringResource(R.string.action_edit)) },
                         onClick = { menuOpen = false; onClick() },
                         leadingIcon = { Icon(Icons.Filled.Edit, null) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Eliminar") },
+                        text = { Text(stringResource(R.string.action_delete)) },
                         onClick = { menuOpen = false; onDelete() },
                         leadingIcon = { Icon(Icons.Filled.Delete, null) }
                     )

@@ -95,10 +95,10 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("La cámara se necesita para escanear.")
+            Text(stringResource(R.string.scanner_ui_camera_permission_required))
             Spacer(Modifier.height(16.dp))
-            Button(onClick = { permLauncher.launch(Manifest.permission.CAMERA) }) { Text("Dar permiso") }
-            OutlinedButton(onClick = { vm.saveScanned(null, defaultName) { nav.popBackStack() } }) { Text("Crear sin foto") }
+            Button(onClick = { permLauncher.launch(Manifest.permission.CAMERA) }) { Text(stringResource(R.string.scanner_ui_grant_permission)) }
+            OutlinedButton(onClick = { vm.saveScanned(null, defaultName) { nav.popBackStack() } }) { Text(stringResource(R.string.scanner_ui_create_without_photo)) }
         }
     } else {
         val imageCapture = remember { ImageCapture.Builder().build() }
@@ -132,7 +132,7 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedButton(onClick = { vm.saveScanned(null, defaultName) { nav.popBackStack() } }) {
-                    Text("Crear sin foto")
+                    Text(stringResource(R.string.scanner_ui_create_without_photo))
                 }
                 Button(onClick = {
                     val dir = File(context.filesDir, "attachments").apply { mkdirs() }
@@ -148,11 +148,11 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
 
                             override fun onError(exc: ImageCaptureException) {
                                 Log.e("Scanner", "Error al capturar", exc)
-                                Toast.makeText(context, "Error: ${exc.message}", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, context.getString(R.string.scanner_ui_capture_error, exc.message), Toast.LENGTH_LONG).show()
                             }
                         }
                     )
-                }) { Text("Capturar foto") }
+                }) { Text(stringResource(R.string.scanner_ui_capture_photo)) }
             }
         }
     }
