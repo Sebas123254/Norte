@@ -18,6 +18,9 @@ interface DebtDao {
     @Query("SELECT * FROM debts")
     suspend fun getAll(): List<Debt>
 
+    @Query("SELECT * FROM debts WHERE id = :id")
+    suspend fun getById(id: String): Debt?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(debts: List<Debt>)
 

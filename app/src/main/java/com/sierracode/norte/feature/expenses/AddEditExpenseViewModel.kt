@@ -113,6 +113,7 @@ class AddEditExpenseViewModel @Inject constructor(
                     amountCents = cents!!,
                     categoryName = category.name,
                     dateEpochDay = date.toEpochDay(),
+                    type = type,
                     excludeId = editingId.orEmpty()
                 )
                 if (dups.isNotEmpty()) { duplicateWarning = dups; return@launch }
@@ -157,6 +158,6 @@ class AddEditExpenseViewModel @Inject constructor(
     private fun parseCents(text: String): Long? = parseMoneyToCents(text)
 
     companion object {
-        const val MAX_AMOUNT_CENTS = 100_000_000L
+        const val MAX_AMOUNT_CENTS = 10_000_000_000L
     }
 }

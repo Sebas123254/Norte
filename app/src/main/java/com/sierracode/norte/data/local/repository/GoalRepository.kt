@@ -1,5 +1,6 @@
 package com.sierracode.norte.data.local.repository
 
+import com.sierracode.norte.data.local.AppDatabase
 import com.sierracode.norte.data.local.dao.ExpenseDao
 import com.sierracode.norte.data.local.dao.GoalDao
 import com.sierracode.norte.data.local.entity.Expense
@@ -9,6 +10,7 @@ import com.sierracode.norte.data.local.entity.GoalMovement
 import com.sierracode.norte.data.local.entity.GoalStatus
 import com.sierracode.norte.data.local.entity.PaymentMethod
 import com.sierracode.norte.data.local.entity.TransactionType
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import javax.inject.Inject
@@ -17,7 +19,8 @@ import javax.inject.Singleton
 @Singleton
 class GoalRepository @Inject constructor(
     private val dao: GoalDao,
-    private val expenseDao: ExpenseDao
+    private val expenseDao: ExpenseDao,
+    private val db: AppDatabase
 ) {
     fun observeAll(): Flow<List<Goal>> = dao.observeAll()
 
@@ -45,8 +48,8 @@ class GoalRepository @Inject constructor(
         movements.forEach { dao.upsertMovement(it) }
     }
 
-    suspend fun addMovement(goalId: String, amountCents: Long, description: String? = null) {
-        val goal = dao.getById(goalId) ?: return
+    suspend fun addMovement(goalId: String, amountCents: Long, description: String? = null) = db.withTransaction {
+        val goal = dao.getById(goalId) ?: return@withTransaction
         val newAmount = maxOf(0L, goal.currentAmountCents + amountCents)
         val newStatus = if ((goal.status == GoalStatus.PENDIENTE) && (newAmount > 0L)) {
             GoalStatus.EN_PROGRESO
@@ -69,8 +72,9 @@ class GoalRepository @Inject constructor(
         addMovement(goalId, amountCents, description)
     }
 
-    suspend fun completeGoalWithExpense(goalId: String, baseCurrency: String = "MXN") {
-        val goal = dao.getById(goalId) ?: return
+    suspend fun completeGoalWithExpense(goalId: String, baseCurrency: String = "MXN") = db.withTransaction {
+        val goal = dao.getById(goalId) ?: return@withTransaction
+        if (goal.status == GoalStatus.COMPLETADO) return@withTransaction
         val expenseAmount = if (goal.targetAmountCents > 0L) goal.targetAmountCents else goal.currentAmountCents
         val expense = Expense(
             amountCents = expenseAmount,

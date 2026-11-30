@@ -3,7 +3,8 @@ package com.sierracode.norte.feature.documents
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import androidx.core.app.ActivityCompat
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -85,23 +86,26 @@ fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewM
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = rememberAppHaptics()
 
-    var name by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("") }
-    var owner by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf(DocumentType.OTRO) }
-    var issue by remember { mutableStateOf<LocalDate?>(null) }
-    var expiry by remember { mutableStateOf<LocalDate?>(null) }
-    var fileUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf("") }
+    var owner by rememberSaveable { mutableStateOf("") }
+    var notes by rememberSaveable { mutableStateOf("") }
+    var typeName by rememberSaveable { mutableStateOf(DocumentType.OTRO.name) }
+    val type = DocumentType.valueOf(typeName)
+    var issueEpoch by rememberSaveable { mutableStateOf<Long?>(null) }
+    var expiryEpoch by rememberSaveable { mutableStateOf<Long?>(null) }
+    var fileUri by rememberSaveable { mutableStateOf<String?>(null) }
     var typeMenu by rememberSaveable { mutableStateOf(false) }
     var nameSubmitted by rememberSaveable { mutableStateOf(false) }
+
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            fileUri = uri
+            fileUri = uri.toString()
         }
     }
 
@@ -217,7 +221,7 @@ fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewM
                             DocumentType.entries.forEach { documentType ->
                                 DropdownMenuItem(
                                     text = { Text(documentType.formLabel()) },
-                                    onClick = { type = documentType; typeMenu = false }
+                                    onClick = { typeName = documentType.name; typeMenu = false }
                                 )
                             }
                         }
@@ -231,8 +235,8 @@ fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewM
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() }
                 )
-                DateField("Emisión", issue) { issue = it }
-                DateField("Vencimiento", expiry) { expiry = it }
+                DateField("Emisión", issueEpoch?.let { LocalDate.ofEpochDay(it) }) { issueEpoch = it?.toEpochDay() }
+                DateField("Vencimiento", expiryEpoch?.let { LocalDate.ofEpochDay(it) }) { expiryEpoch = it?.toEpochDay() }
             }
 
             Card(
@@ -281,14 +285,11 @@ fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewM
                         haptics.perform(AppHapticEvent.Reject)
                         return@Button
                     }
-                    if (expiry != null && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        androidx.core.app.ActivityCompat.requestPermissions(
-                            context as android.app.Activity,
-                            arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
-                            1001
-                        )
+                    if (expiryEpoch?.let { LocalDate.ofEpochDay(it) } != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                       ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                       notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
-                    vm.save(name, category, owner, type, issue, expiry, notes, fileUri?.toString()) {
+                    vm.save(name, category, owner, type, issueEpoch?.let { LocalDate.ofEpochDay(it) }, expiryEpoch?.let { LocalDate.ofEpochDay(it) }, notes, fileUri) {
                         haptics.perform(AppHapticEvent.Confirm)
                         nav.popBackStack()
                     }
@@ -303,7 +304,7 @@ fun DocumentFormScreen(nav: NavController, vm: DocumentFormViewModel = hiltViewM
     }
 }
 
-private fun DocumentType.formLabel(): String = when (this) {
+internal fun DocumentType.formLabel(): String = when (this) {
     DocumentType.LICENCIA -> "Licencia"
     DocumentType.PASAPORTE -> "Pasaporte"
     DocumentType.SEGURO_MEDICO -> "Seguro médico"

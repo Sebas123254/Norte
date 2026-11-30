@@ -867,7 +867,7 @@ private fun AddDebtDialog(
             TextButton(
                 onClick = {
                     val parsedAmount = parseMoneyToCents(amountText)
-                    val interest = interestText.toFloatOrNull() ?: 0f
+                    val interest = interestText.replace(',', '.').toFloatOrNull() ?: 0f
                     val minPayment = parseMoneyToCents(minPaymentText) ?: 0L
                     creditorError = creditor.isBlank()
                     amountError = parsedAmount == null || parsedAmount <= 0L
@@ -942,7 +942,7 @@ private fun MakePaymentDialog(
                 ) {
                     if (debt.minimumPaymentCents in 1 until debt.amountCents) {
                         OutlinedButton(
-                            onClick = { paymentText = (debt.minimumPaymentCents / 100.0).toString() },
+                            onClick = { paymentText = BigDecimal.valueOf(debt.minimumPaymentCents, 2).toPlainString() },
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp)
                         ) {
@@ -950,7 +950,7 @@ private fun MakePaymentDialog(
                         }
                     }
                     OutlinedButton(
-                        onClick = { paymentText = (debt.amountCents / 100.0).toString() },
+                        onClick = { paymentText = BigDecimal.valueOf(debt.amountCents, 2).toPlainString() },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 4.dp)
                     ) {

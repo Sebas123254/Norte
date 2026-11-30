@@ -173,7 +173,8 @@
     <string name="debts_plan_salary_helper">Added to your estimated monthly income; it will not create transactions in your history.</string>
     <string name="debts_plan_frequency_label">Pay frequency</string>
     <string name="salary_frequency_weekly">Weekly</string>
-    <string name="salary_frequency_biweekly">Biweekly</string>
+    <string name="salary_frequency_biweekly">Twice a month</string>
+
     <string name="salary_frequency_monthly">Monthly</string>
     <string name="debts_plan_monthly_budget_label">Monthly amount for debt payments</string>
     <string name="debts_plan_salary_invalid">Enter a valid income greater than zero.</string>

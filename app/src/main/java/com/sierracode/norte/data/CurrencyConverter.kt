@@ -3,6 +3,7 @@ package com.sierracode.norte.data
 import androidx.room.withTransaction
 import com.sierracode.norte.data.local.AppDatabase
 import com.sierracode.norte.data.settings.SettingsStore
+import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToLong
@@ -41,6 +42,16 @@ class CurrencyConverter @Inject constructor(
                 )
             }
             db.debtDao().upsertAll(debts)
+        }
+        val current = settingsStore.settings.first()
+        val listaConvertida = current.salarySources.map {
+            it.copy(amountCents = convertCurrencyCents(it.amountCents, rate).coerceAtLeast(1L))
+        }
+        if (listaConvertida.isNotEmpty()) {
+            settingsStore.setSalarySources(listaConvertida)
+        }
+        if (current.monthlyDebtBudgetCents > 0) {
+            settingsStore.setMonthlyDebtBudget(convertCurrencyCents(current.monthlyDebtBudgetCents, rate))
         }
         settingsStore.setBaseCurrency(newCurrency)
     }

@@ -170,9 +170,7 @@ class DashboardViewModel @Inject constructor(
     private val settingsStore: SettingsStore
 ) : ViewModel() {
 
-    private val today = LocalDate.now()
-    private val startOfMonth = today.withDayOfMonth(1).toEpochDay()
-    private val endOfMonth = today.withDayOfMonth(today.lengthOfMonth()).toEpochDay()
+
 
     val baseCurrency: StateFlow<String> = settingsStore.settings
         .map { it.baseCurrency }
@@ -189,6 +187,9 @@ class DashboardViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val monthlySummary: StateFlow<UiState<MonthlySummary>> = refreshVersion.flatMapLatest {
+        val today = LocalDate.now()
+        val startOfMonth = today.withDayOfMonth(1).toEpochDay()
+        val endOfMonth = today.withDayOfMonth(today.lengthOfMonth()).toEpochDay()
         combine(
             expenseRepo.observeTotalExpenses(startOfMonth, endOfMonth),
             expenseRepo.observeTotalIncome(startOfMonth, endOfMonth),

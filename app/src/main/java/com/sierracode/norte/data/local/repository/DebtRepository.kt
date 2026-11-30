@@ -16,10 +16,11 @@ class DebtRepository @Inject constructor(private val dao: DebtDao) {
     suspend fun delete(d: Debt) = dao.delete(d)
 
     suspend fun makePayment(debt: Debt, paymentCents: Long) {
-        val remaining = (debt.amountCents - paymentCents).coerceAtLeast(0L)
-        val updated = debt.copy(
+        val current = dao.getById(debt.id) ?: return
+        val remaining = (current.amountCents - paymentCents).coerceAtLeast(0L)
+        val updated = current.copy(
             amountCents = remaining,
-            status = if (remaining == 0L) DebtStatus.PAGADA else debt.status
+            status = if (remaining == 0L) DebtStatus.PAGADA else current.status
         )
         dao.upsert(updated)
     }

@@ -32,15 +32,13 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
-    // ... tu configuración de siempre
-    buildFeatures { compose = true }
-    // ❌ ELIMINA composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
 }
 
 dependencies {
     // Hilt (usa las referencias del catálogo)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    ksp(libs.androidx.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)
     implementation("androidx.compose.material:material-icons-extended")
 
@@ -61,11 +59,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.navigation:navigation-compose:2.8.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
-
-    // Solo una versión de Hilt y sus dependencias (evita duplicados)
-    implementation(libs.hilt.android)
-    ksp(libs.hilt.compiler)
-    implementation(libs.androidx.hilt.navigation.compose)
 
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
@@ -90,6 +83,4 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
-
-    // ... el resto de tus dependencias (Room, CameraX, etc.) sin cambios
 }

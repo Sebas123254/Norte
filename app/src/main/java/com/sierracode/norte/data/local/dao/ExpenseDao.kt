@@ -2,6 +2,7 @@ package com.sierracode.norte.data.local.dao
 
 import androidx.room.*
 import com.sierracode.norte.data.local.entity.Expense
+import com.sierracode.norte.data.local.entity.TransactionType
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -34,12 +35,14 @@ interface ExpenseDao {
         WHERE amountCents = :amountCents
           AND category = :categoryName
           AND dateEpochDay = :dateEpochDay
+          AND type = :type
           AND id != :excludeId
     """)
     suspend fun findDuplicates(
         amountCents: Long,
         categoryName: String,
         dateEpochDay: Long,
+        type: TransactionType,
         excludeId: String
     ): List<Expense>
 

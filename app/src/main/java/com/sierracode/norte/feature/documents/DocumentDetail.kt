@@ -24,6 +24,7 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.sierracode.norte.R
 import com.sierracode.norte.data.local.entity.Document
+import com.sierracode.norte.data.local.entity.DocumentStatus
 import com.sierracode.norte.data.local.entity.computedStatus
 import com.sierracode.norte.data.local.repository.DocumentRepository
 import com.sierracode.norte.ui.UiState
@@ -78,6 +79,7 @@ fun DocumentDetailScreen(
     LaunchedEffect(documentId) { vm.load(documentId) }
     val documentState by vm.document.collectAsState()
     val currentDoc = (documentState as? UiState.Loaded)?.data
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -90,7 +92,7 @@ fun DocumentDetailScreen(
                 },
                 actions = {
                     if (currentDoc != null) {
-                        IconButton(onClick = { vm.delete(currentDoc) { nav.popBackStack() } }) {
+                        IconButton(onClick = { showDeleteDialog = true }) {
                             Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.action_delete))
                         }
                     }
@@ -115,14 +117,24 @@ fun DocumentDetailScreen(
                 }
                 is UiState.Loaded -> {
                     val document = state.data
-                    document.fileUri?.let { AttachmentCard(it) }
+                    document.fileUri?.let {
+                        AttachmentCard(it)
+                    }
+
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(document.name, style = MaterialTheme.typography.titleLarge)
-                            Text(stringResource(R.string.documents_detail_type, document.documentType.name), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.documents_detail_type, document.documentType.formLabel()), style = MaterialTheme.typography.bodyMedium)
                             Text(stringResource(R.string.documents_detail_owner, document.ownerName), style = MaterialTheme.typography.bodyMedium)
                             Text(stringResource(R.string.documents_detail_category, document.category), style = MaterialTheme.typography.bodyMedium)
-                            Text(stringResource(R.string.documents_detail_status, document.computedStatus().name), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.documents_detail_status, 
+                                when (document.computedStatus()) {
+                                    DocumentStatus.VIGENTE -> "Vigente"
+                                    DocumentStatus.POR_VENCER -> "Por vencer"
+                                    DocumentStatus.VENCIDO -> "Vencido"
+                                    else -> "Desconocido"
+                                }
+                            ), style = MaterialTheme.typography.bodyMedium)
                             document.issueDateEpochDay?.let {
                                 Text(stringResource(R.string.documents_detail_issue_date, LocalDate.ofEpochDay(it).toString()), style = MaterialTheme.typography.bodySmall)
                             }
@@ -137,6 +149,29 @@ fun DocumentDetailScreen(
                 }
             }
         }
+    }
+
+    if (showDeleteDialog && currentDoc != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text(stringResource(R.string.action_delete)) },
+            text = { Text("¿Eliminar documento?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.delete(currentDoc) {
+                        showDeleteDialog = false
+                        nav.popBackStack()
+                    }
+                }) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 }
 
@@ -170,3 +205,4 @@ private fun AttachmentCard(uri: String) {
         }
     }
 }
+

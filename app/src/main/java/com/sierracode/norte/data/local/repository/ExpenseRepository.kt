@@ -2,6 +2,7 @@ package com.sierracode.norte.data.local.repository
 
 import com.sierracode.norte.data.local.dao.ExpenseDao
 import com.sierracode.norte.data.local.entity.Expense
+import com.sierracode.norte.data.local.entity.TransactionType
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,8 +24,9 @@ class ExpenseRepository @Inject constructor(private val dao: ExpenseDao) {
         amountCents: Long,
         categoryName: String,
         dateEpochDay: Long,
+        type: TransactionType,
         excludeId: String
-    ): List<Expense> = dao.findDuplicates(amountCents, categoryName, dateEpochDay, excludeId)
+    ): List<Expense> = dao.findDuplicates(amountCents, categoryName, dateEpochDay, type, excludeId)
 
     /** ✅ Nuevos — los consume Dashboard */
     fun observeTotalExpenses(start: Long, end: Long): Flow<Long> =

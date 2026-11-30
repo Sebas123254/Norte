@@ -307,7 +307,8 @@ class BackupManager @Inject constructor(
     }
 
     private fun escapeCsv(value: String): String {
-        val escaped = value.replace("\"", "\"\"")
+        val safe = if (value.isNotEmpty() && value[0] in "=+-@") "'$value" else value
+        val escaped = safe.replace("\"", "\"\"")
         return "\"$escaped\""
     }
 

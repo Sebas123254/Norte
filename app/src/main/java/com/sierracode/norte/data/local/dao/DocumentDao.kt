@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DocumentDao {
-    @Query("SELECT * FROM documents ORDER BY expiryDateEpochDay ASC")
+    @Query("SELECT * FROM documents ORDER BY expiryDateEpochDay IS NULL, expiryDateEpochDay ASC")
     fun observeAll(): Flow<List<Document>>
 
     @Query("SELECT * FROM documents")

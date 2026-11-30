@@ -242,7 +242,16 @@ class GoalsViewModel @Inject constructor(
         targetDateEpochDay: Long?,
         onDone: () -> Unit
     ) = viewModelScope.launch {
-        val goal = Goal(
+        val existing = id?.let { repo.getById(it) }
+        val goal = existing?.copy(
+            title = title.trim(),
+            description = description?.trim()?.ifBlank { null },
+            targetAmountCents = targetAmountCents,
+            currentAmountCents = currentAmountCents,
+            priority = priority,
+            status = status,
+            targetDateEpochDay = targetDateEpochDay
+        ) ?: Goal(
             id = id ?: UUID.randomUUID().toString(),
             title = title.trim(),
             description = description?.trim()?.ifBlank { null },
@@ -273,20 +282,7 @@ class GoalsViewModel @Inject constructor(
 
     // --- Ahorro mensual sugerido (solo si faltan al menos 30 días) ---
     fun getSuggestedMonthlySavings(goal: Goal): Long? {
-        if (goal.status == GoalStatus.COMPLETADO) return null
-        val targetEpochDay = goal.targetDateEpochDay ?: return null
-
-        val today = LocalDate.now()
-        val targetDate = LocalDate.ofEpochDay(targetEpochDay)
-        val daysRemaining = ChronoUnit.DAYS.between(today, targetDate)
-
-        if (daysRemaining < 30) return null
-
-        val remainingAmount = goal.targetAmountCents - goal.currentAmountCents
-        if (remainingAmount <= 0L) return 0L
-
-        val monthsRemaining = daysRemaining / 30.0
-        return if (monthsRemaining > 0) (remainingAmount / monthsRemaining).toLong() else 0L
+        return calculateSuggestedMonthlySavings(goal)
     }
 }
 
@@ -1255,17 +1251,6 @@ fun GoalDetailScreen(
             }
         )
     }
-
-}
-
-// Compatibilidad previa para llamados que pasan Goal
-@Composable
-fun GoalDetailScreen(
-    nav: NavController,
-    goal: Goal,
-    vm: GoalsViewModel = hiltViewModel()
-) {
-    GoalDetailScreen(nav = nav, goalId = goal.id, vm = vm)
 }
 
 // =============================================================
@@ -1393,15 +1378,16 @@ fun AddEditGoalScreen(
     val currency by vm.baseCurrency.collectAsState()
     val haptics = rememberAppHaptics()
 
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var targetAmountText by remember { mutableStateOf("") }
-    var currentAmountText by remember { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var targetAmountText by rememberSaveable { mutableStateOf("") }
+    var currentAmountText by rememberSaveable { mutableStateOf("") }
     var priority by remember { mutableStateOf(GoalPriority.MEDIA) }
     var status by remember { mutableStateOf(GoalStatus.PENDIENTE) }
     var hasTargetDate by remember { mutableStateOf(false) }
     var targetDate by remember { mutableStateOf<LocalDate?>(null) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var loaded by rememberSaveable { mutableStateOf(false) }
 
     var titleError by remember { mutableStateOf(false) }
     var amountError by remember { mutableStateOf(false) }
@@ -1409,7 +1395,7 @@ fun AddEditGoalScreen(
 
     // Cargar datos si es edición
     LaunchedEffect(goalId) {
-        if (goalId != null) {
+        if (goalId != null && !loaded) {
             val existing = vm.getGoalById(goalId)
             if (existing != null) {
                 title = existing.title
@@ -1423,6 +1409,7 @@ fun AddEditGoalScreen(
                     targetDate = LocalDate.ofEpochDay(existing.targetDateEpochDay)
                 }
             }
+            loaded = true
         }
     }
 

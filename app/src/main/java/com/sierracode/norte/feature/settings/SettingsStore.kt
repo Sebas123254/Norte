@@ -122,7 +122,7 @@ class SettingsStore @Inject constructor(
             paymentStrategy = p[Keys.PAYMENT_STRATEGY]?.let { stored ->
                 runCatching { PaymentStrategy.valueOf(stored) }.getOrNull()
             },
-            salarySources = p[Keys.SALARY_SOURCES]?.let(::decodeSalarySources) ?: run {
+            salarySources = p[Keys.SALARY_SOURCES]?.let { raw -> runCatching { decodeSalarySources(raw) }.getOrDefault(emptyList()) } ?: run {
                 val legacyAmount = (p[Keys.SALARY_AMOUNT_CENTS]
                     ?: p[Keys.LEGACY_SALARY_PER_FORTNIGHT_CENTS]
                     ?: 0L).coerceAtLeast(0L)

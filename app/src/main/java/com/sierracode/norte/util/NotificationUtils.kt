@@ -24,6 +24,8 @@ object NotificationUtils {
             .setContentText(message)
             .setWhen(System.currentTimeMillis())
             .setAutoCancel(true)
+            .setContentIntent(actionViewIntent)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .addAction(
                 android.R.drawable.ic_menu_view,
                 "Ver",

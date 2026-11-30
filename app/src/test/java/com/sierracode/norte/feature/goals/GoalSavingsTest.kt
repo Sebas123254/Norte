@@ -6,25 +6,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 
 class GoalSavingsTest {
-
-    private fun calculateSuggestedMonthlySavings(goal: Goal, today: LocalDate = LocalDate.now()): Long? {
-        if (goal.status == GoalStatus.COMPLETADO) return null
-        val targetEpochDay = goal.targetDateEpochDay ?: return null
-
-        val targetDate = LocalDate.ofEpochDay(targetEpochDay)
-        val daysRemaining = ChronoUnit.DAYS.between(today, targetDate)
-
-        if (daysRemaining < 30) return null
-
-        val remainingAmount = goal.targetAmountCents - goal.currentAmountCents
-        if (remainingAmount <= 0L) return 0L
-
-        val monthsRemaining = daysRemaining / 30.0
-        return if (monthsRemaining > 0) (remainingAmount / monthsRemaining).toLong() else 0L
-    }
 
     @Test
     fun suggestedSavings_returnsNull_whenNoTargetDate() {
