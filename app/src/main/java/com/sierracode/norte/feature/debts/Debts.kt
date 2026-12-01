@@ -9,6 +9,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -56,6 +57,7 @@ import com.sierracode.norte.data.local.entity.DebtType
 import com.sierracode.norte.data.local.repository.DebtRepository
 import com.sierracode.norte.data.settings.PaymentStrategy
 import com.sierracode.norte.data.settings.SettingsStore
+import com.sierracode.norte.data.settings.monthlyEquivalentCents
 import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.asUiState
 import com.sierracode.norte.ui.components.EmptyState
@@ -98,6 +100,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 enum class DebtFilter { ACTIVAS, TODAS, PAGADAS }
 
@@ -117,13 +121,29 @@ sealed interface DebtsUiState {
     data class Error(val message: String) : DebtsUiState
 }
 
-data class DebtPlanConfig(val monthlyDebtBudgetCents: Long = 0L)
+data class DebtPlanConfig(
+    val monthlyDebtBudgetCents: Long = 0L,
+    val percent: Int = 0
+)
+
+internal fun calculateEffectiveDebtBudgetCents(
+    monthlyDebtBudgetCents: Long,
+    percent: Int,
+    monthlyIncomeCents: Long
+): Long = if (percent > 0 && monthlyIncomeCents > 0L) {
+    (monthlyIncomeCents.toDouble() * percent / 100.0).toLong()
+} else {
+    monthlyDebtBudgetCents
+}
 
 data class DebtHeaderSummary(
     val activeCount: Int,
     val minimumTotalCents: Long,
     val nextDueEpochDay: Long?
 )
+
+internal fun minimumIncomePercentage(minimumRequiredCents: Long, monthlyIncomeCents: Long): Int =
+    (minimumRequiredCents.toDouble() * 100.0 / monthlyIncomeCents.toDouble()).roundToInt()
 
 internal fun List<Debt>.toDebtsUiState(filter: DebtFilter, strategy: DebtStrategy): DebtsUiState {
     if (isEmpty()) return DebtsUiState.EmptyNoDebts
@@ -161,6 +181,9 @@ class DebtsViewModel @Inject constructor(
     val amountsVisible = settingsStore.settings
         .map { it.amountsVisible }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+    val monthlyIncomeCents: StateFlow<Long> = settingsStore.settings
+        .map { runCatching { it.salarySources.monthlyEquivalentCents() }.getOrDefault(0L) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     val selectedFilter = MutableStateFlow(DebtFilter.TODAS)
 
@@ -217,23 +240,27 @@ class DebtsViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PaymentStrategy.SNOWBALL)
 
     val debtPlanConfig: StateFlow<DebtPlanConfig> = settingsStore.settings
-        .map { DebtPlanConfig(it.monthlyDebtBudgetCents) }
+        .map { DebtPlanConfig(it.monthlyDebtBudgetCents, it.monthlyDebtBudgetPercent) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DebtPlanConfig())
 
+    val effectiveBudgetCents: StateFlow<Long> = combine(debtPlanConfig, monthlyIncomeCents) { config, income ->
+        calculateEffectiveDebtBudgetCents(config.monthlyDebtBudgetCents, config.percent, income)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
     internal val paymentPlan: StateFlow<UiState<DebtPaymentPlan>> = combine(
-        repo.observeAll(), selectedStrategy, debtPlanConfig
-    ) { allDebts, strategy, config ->
-        calculateDebtPayments(allDebts, strategy.toDebtStrategy(), config.monthlyDebtBudgetCents)
+        repo.observeAll(), selectedStrategy, effectiveBudgetCents
+    ) { allDebts, strategy, budget ->
+        calculateDebtPayments(allDebts, strategy.toDebtStrategy(), budget)
     }.asUiState(
         errorMessage = context.getString(R.string.debts_plan_calculation_error),
         isEmpty = { false }
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
 
     internal val debtProjection: StateFlow<DebtProjection?> = combine(
-        repo.observeAll(), selectedStrategy, debtPlanConfig
-    ) { allDebts, strategy, config ->
-        config.monthlyDebtBudgetCents.takeIf { it > 0L }?.let { budget ->
-            projectDebtPayoff(allDebts, strategy.toDebtStrategy(), budget)
+        repo.observeAll(), selectedStrategy, effectiveBudgetCents
+    ) { allDebts, strategy, budget ->
+        budget.takeIf { it > 0L }?.let {
+            projectDebtPayoff(allDebts, strategy.toDebtStrategy(), it)
         }
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -278,8 +305,9 @@ class DebtsViewModel @Inject constructor(
         settingsStore.setPaymentStrategy(strategy)
     }
 
-    fun saveDebtPlanConfig(monthlyDebtBudgetCents: Long) = viewModelScope.launch {
+    fun saveDebtPlanConfig(monthlyDebtBudgetCents: Long, percent: Int) = viewModelScope.launch {
         settingsStore.setMonthlyDebtBudget(monthlyDebtBudgetCents)
+        settingsStore.setMonthlyDebtBudgetPercent(percent)
     }
 
     fun addDebt(
@@ -368,16 +396,17 @@ fun DebtsScreen(
     val totalActiveCents = (totalActiveState as? UiState.Loaded<Long>)?.data
     val headerSummary by vm.debtHeaderSummary.collectAsState()
     val debtPlanConfig by vm.debtPlanConfig.collectAsState()
+    val effectiveBudgetCents by vm.effectiveBudgetCents.collectAsState()
     val paymentPlanState by vm.paymentPlan.collectAsState()
     val paymentPlan = (paymentPlanState as? UiState.Loaded<DebtPaymentPlan>)?.data
     val debtProjection by vm.debtProjection.collectAsState()
-    val hasDebtPlanConfig = debtPlanConfig.monthlyDebtBudgetCents > 0L
+    val hasDebtPlanConfig = effectiveBudgetCents > 0L
     val suggestedPaymentCents = paymentPlan
         ?.takeIf { !it.isUnderfunded }
         ?.paymentsCentsByDebtId
         ?.values
         ?.sum()
-        ?: debtPlanConfig.monthlyDebtBudgetCents
+        ?: effectiveBudgetCents
     val recommendedPayments = if (hasDebtPlanConfig && paymentPlan?.isUnderfunded == false) {
         paymentPlan.paymentsCentsByDebtId
     } else {
@@ -387,6 +416,7 @@ fun DebtsScreen(
     val currentStrategy by vm.selectedStrategy.collectAsState()
     val currency by vm.baseCurrency.collectAsState("MXN")
     val amountsVisible by vm.amountsVisible.collectAsState()
+    val monthlyIncomeCents by vm.monthlyIncomeCents.collectAsState()
 
     var showAddDialog by rememberSaveable { mutableStateOf(openAddDialog) }
     var showPlanConfigDialog by rememberSaveable { mutableStateOf(false) }
@@ -542,7 +572,10 @@ fun DebtsScreen(
                         item {
                             DebtStrategyCard(
                                 strategy = currentStrategy,
-                                monthlyDebtBudgetCents = debtPlanConfig.monthlyDebtBudgetCents,
+                                effectiveBudgetCents = effectiveBudgetCents,
+                                budgetPercent = debtPlanConfig.percent,
+                                monthlyIncomeCents = monthlyIncomeCents,
+                                paymentPlan = paymentPlan,
                                 currency = currency,
                                 amountsVisible = amountsVisible,
                                 projection = debtProjection,
@@ -692,10 +725,14 @@ fun DebtsScreen(
     if (showPlanConfigDialog) {
         DebtPlanConfigDialog(
             monthlyDebtBudgetCents = debtPlanConfig.monthlyDebtBudgetCents,
+            monthlyDebtBudgetPercent = debtPlanConfig.percent,
+            monthlyIncomeCents = monthlyIncomeCents,
+            minimumRequiredCents = headerSummary.minimumTotalCents,
             currency = currency,
+            amountsVisible = amountsVisible,
             onDismiss = { showPlanConfigDialog = false },
-            onSave = { budget ->
-                vm.saveDebtPlanConfig(budget)
+            onSave = { budget, percent ->
+                vm.saveDebtPlanConfig(budget, percent)
                 showPlanConfigDialog = false
             }
         )
@@ -705,7 +742,10 @@ fun DebtsScreen(
 @Composable
 private fun DebtStrategyCard(
     strategy: PaymentStrategy,
-    monthlyDebtBudgetCents: Long,
+    effectiveBudgetCents: Long,
+    budgetPercent: Int,
+    monthlyIncomeCents: Long,
+    paymentPlan: DebtPaymentPlan?,
     currency: String,
     amountsVisible: Boolean,
     projection: DebtProjection?,
@@ -799,6 +839,22 @@ private fun DebtStrategyCard(
             paymentPlanError?.let { message ->
                 Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
+            if (effectiveBudgetCents > 0L || budgetPercent > 0) {
+                Text(
+                    stringResource(
+                        R.string.debts_plan_budget_summary,
+                        if (amountsVisible) money(effectiveBudgetCents, currency)
+                        else stringResource(R.string.dashboard_amount_hidden)
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (budgetPercent > 0) {
+                    Text(
+                        stringResource(R.string.debts_plan_budget_percent, budgetPercent),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
             if (expanded) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     PaymentStrategy.entries.forEachIndexed { index, item ->
@@ -823,10 +879,29 @@ private fun DebtStrategyCard(
                         )
                     }
                 }
+                if (monthlyIncomeCents > 0L && paymentPlan != null) {
+                    val incomePercentage = minimumIncomePercentage(
+                        paymentPlan.minimumRequiredCents,
+                        monthlyIncomeCents
+                    )
+                    Text(
+                        stringResource(
+                            R.string.debts_plan_income_summary,
+                            if (amountsVisible) money(monthlyIncomeCents, currency)
+                            else stringResource(R.string.dashboard_amount_hidden),
+                            if (amountsVisible) money(paymentPlan.minimumRequiredCents, currency)
+                            else stringResource(R.string.dashboard_amount_hidden),
+                            incomePercentage
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (incomePercentage > 40) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 OutlinedButton(onClick = onConfigurePlan, modifier = Modifier.fillMaxWidth()) {
                     Text(
                         stringResource(
-                            if (monthlyDebtBudgetCents > 0L) {
+                            if (effectiveBudgetCents > 0L || budgetPercent > 0) {
                                 R.string.debts_plan_edit
                             } else {
                                 R.string.debts_plan_configure
@@ -1388,13 +1463,24 @@ private fun MakePaymentDialog(
 @Composable
 private fun DebtPlanConfigDialog(
     monthlyDebtBudgetCents: Long,
+    monthlyDebtBudgetPercent: Int,
+    monthlyIncomeCents: Long,
+    minimumRequiredCents: Long,
     currency: String,
+    amountsVisible: Boolean,
     onDismiss: () -> Unit,
-    onSave: (monthlyDebtBudgetCents: Long) -> Unit
+    onSave: (monthlyDebtBudgetCents: Long, percent: Int) -> Unit
 ) {
     var budgetText by rememberSaveable(monthlyDebtBudgetCents) {
         mutableStateOf(if (monthlyDebtBudgetCents > 0L) BigDecimal.valueOf(monthlyDebtBudgetCents, 2).toPlainString() else "")
     }
+    var percentageText by rememberSaveable(monthlyDebtBudgetPercent) {
+        mutableStateOf(monthlyDebtBudgetPercent.takeIf { it in 1..100 }?.toString() ?: "10")
+    }
+    var selectedPercentageMode by rememberSaveable(monthlyDebtBudgetCents, monthlyDebtBudgetPercent) {
+        mutableStateOf(monthlyDebtBudgetPercent > 0 && monthlyIncomeCents > 0L)
+    }
+    val percentageMode = monthlyIncomeCents > 0L && selectedPercentageMode
     var error by rememberSaveable { mutableStateOf<Int?>(null) }
 
     AlertDialog(
@@ -1402,23 +1488,107 @@ private fun DebtPlanConfigDialog(
         title = { Text(stringResource(R.string.debts_plan_dialog_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (monthlyIncomeCents > 0L) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = !percentageMode,
+                            onClick = { selectedPercentageMode = false; error = null },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            label = { Text(stringResource(R.string.debts_plan_mode_fixed)) }
+                        )
+                        SegmentedButton(
+                            selected = percentageMode,
+                            onClick = { selectedPercentageMode = true; error = null },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            label = { Text(stringResource(R.string.debts_plan_mode_percentage)) }
+                        )
+                    }
+                }
                 OutlinedTextField(
-                    value = budgetText,
-                    onValueChange = { budgetText = sanitizeDecimalInput(it, 2); error = null },
-                    label = { Text(stringResource(R.string.debts_plan_monthly_budget_label)) },
-                    prefix = { Text(currency) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    value = if (percentageMode) percentageText else budgetText,
+                    onValueChange = {
+                        if (percentageMode) percentageText = it.filter { char -> char in '0'..'9' }.take(3)
+                        else budgetText = sanitizeDecimalInput(it, 2)
+                        error = null
+                    },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (percentageMode) R.string.debts_plan_percent_label
+                                else R.string.debts_plan_monthly_budget_label
+                            )
+                        )
+                    },
+                    prefix = if (percentageMode) null else { { Text(currency) } },
+                    trailingIcon = if (percentageMode) ({ Text("%") }) else null,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (percentageMode) KeyboardType.Number else KeyboardType.Decimal,
+                        imeAction = ImeAction.Done
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (monthlyIncomeCents > 0L) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(10, 20, 30).forEach { percentage ->
+                            val cents = (monthlyIncomeCents.toDouble() * percentage / 100.0).roundToLong()
+                            AssistChip(
+                                onClick = {
+                                    if (percentageMode) percentageText = percentage.toString()
+                                    else budgetText = BigDecimal.valueOf(cents, 2).toPlainString()
+                                    error = null
+                                },
+                                label = { Text(stringResource(R.string.debts_plan_chip_percent, percentage)) }
+                            )
+                        }
+                        if (!percentageMode) {
+                            AssistChip(
+                                onClick = {
+                                    budgetText = BigDecimal.valueOf(minimumRequiredCents, 2).toPlainString()
+                                    error = null
+                                },
+                                label = { Text(stringResource(R.string.debts_plan_chip_minimums)) }
+                            )
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.debts_plan_income_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (percentageMode) {
+                    val percent = percentageText.toIntOrNull()
+                    if (percent != null && percent in 1..100) {
+                        val previewCents = calculateEffectiveDebtBudgetCents(0L, percent, monthlyIncomeCents)
+                        Text(
+                            stringResource(
+                                R.string.debts_plan_budget_preview,
+                                if (amountsVisible) money(previewCents, currency)
+                                else stringResource(R.string.dashboard_amount_hidden)
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                val budget = parseMoneyToCents(budgetText)
-                error = if (budget == null || budget <= 0L) R.string.debts_plan_budget_invalid else null
-                if (error == null && budget != null) onSave(budget)
+                if (percentageMode) {
+                    val percent = percentageText.toIntOrNull()
+                    error = if (percent == null || percent !in 1..100) R.string.debts_plan_budget_invalid else null
+                    if (error == null && percent != null) onSave(monthlyDebtBudgetCents, percent)
+                } else {
+                    val budget = parseMoneyToCents(budgetText)
+                    error = if (budget == null || budget <= 0L) R.string.debts_plan_budget_invalid else null
+                    if (error == null && budget != null) onSave(budget, 0)
+                }
             }) { Text(stringResource(R.string.action_save)) }
         },
         dismissButton = {

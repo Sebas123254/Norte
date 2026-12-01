@@ -187,6 +187,11 @@
     <string name="debts_payment_plan_hint">Cubre los pagos mínimos y distribuye el excedente según la estrategia elegida. Es una estimación mensual y no proyecta intereses futuros.</string>
     <string name="debts_plan_salary_summary">Sueldo %1$s: %2$s (equivalente mensual estimado: %3$s)</string>
     <string name="debts_plan_budget_summary">Presupuesto mensual para deudas: %1$s</string>
+    <string name="debts_plan_mode_fixed">Monto fijo</string>
+    <string name="debts_plan_mode_percentage">Porcentaje</string>
+    <string name="debts_plan_percent_label">Porcentaje del ingreso mensual</string>
+    <string name="debts_plan_budget_percent">(%1$d%% de tu ingreso)</string>
+    <string name="debts_plan_budget_preview">Presupuesto estimado: %1$s</string>
     <string name="debts_plan_not_configured">Configura cuánto destinarás a deudas cada mes para ver los pagos sugeridos.</string>
     <string name="debts_plan_underfunded">El presupuesto (%1$s) no alcanza para cubrir los pagos mínimos (%2$s).</string>
     <string name="debts_plan_recommended_payment">Pago sugerido este mes: %1$s</string>
@@ -204,6 +209,10 @@
     <string name="salary_frequency_biweekly">Quincenal</string>
     <string name="salary_frequency_monthly">Mensual</string>
     <string name="debts_plan_monthly_budget_label">Monto mensual para pagar deudas</string>
+    <string name="debts_plan_income_summary">Ingreso mensual estimado: %1$s · Mínimos: %2$s (%3$d%% del ingreso)</string>
+    <string name="debts_plan_chip_percent">%1$d%% del ingreso</string>
+    <string name="debts_plan_chip_minimums">Solo mínimos</string>
+    <string name="debts_plan_income_hint">Calculado con tus sueldos recurrentes</string>
     <string name="debts_plan_salary_invalid">Ingresa un sueldo válido mayor a cero.</string>
     <string name="debts_plan_salary_too_large">El sueldo excede el máximo que se puede calcular al mes.</string>
     <string name="debts_plan_budget_invalid">Ingresa un presupuesto mensual válido mayor a cero.</string>
@@ -373,6 +382,7 @@
     <string name="goals_filter_completed_count">Completadas (%1$d)</string>
     <string name="goals_priority_format">Prioridad %1$s</string>
     <string name="goals_suggested_saving_labeled">Sugerido: %1$s / mes</string>
+    <string name="goals_suggested_saving_income_percent">≈ %1$d%% de tu ingreso mensual</string>
     <string name="goals_target_date_summary">Fecha objetivo: %1$s (%2$s)</string>
     <string name="goals_days_remaining_detail">%1$d días faltantes</string>
     <string name="goals_expired">Venció</string>

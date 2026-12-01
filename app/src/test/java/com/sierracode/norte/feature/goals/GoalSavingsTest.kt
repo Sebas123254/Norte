@@ -10,6 +10,12 @@ import java.time.LocalDate
 class GoalSavingsTest {
 
     @Test
+    fun suggestedSavingsIncomePercentage_roundsAndAvoidsOverflow() {
+        assertEquals(51, suggestedSavingsIncomePercentage(505L, 1_000L))
+        assertEquals(100, suggestedSavingsIncomePercentage(Long.MAX_VALUE, Long.MAX_VALUE))
+    }
+
+    @Test
     fun suggestedSavings_returnsNull_whenNoTargetDate() {
         val goal = Goal(
             title = "Ahorro",

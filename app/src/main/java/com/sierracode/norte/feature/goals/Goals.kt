@@ -51,6 +51,7 @@ import com.sierracode.norte.data.local.entity.GoalPriority
 import com.sierracode.norte.data.local.entity.GoalStatus
 import com.sierracode.norte.data.local.repository.GoalRepository
 import com.sierracode.norte.data.settings.SettingsStore
+import com.sierracode.norte.data.settings.monthlyEquivalentCents
 import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.asUiState
 import com.sierracode.norte.ui.components.EmptyState
@@ -81,6 +82,7 @@ import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // =============================================================
 // ENUMS & HELPERS
@@ -150,6 +152,9 @@ private fun centsToInputString(cents: Long): String {
     return if (amount % 1.0 == 0.0) amount.toLong().toString() else "%.2f".format(Locale.US, amount)
 }
 
+internal fun suggestedSavingsIncomePercentage(suggestedSavingsCents: Long, monthlyIncomeCents: Long): Int =
+    (suggestedSavingsCents.toDouble() * 100.0 / monthlyIncomeCents.toDouble()).roundToInt()
+
 // =============================================================
 // VIEW MODEL
 // =============================================================
@@ -163,7 +168,7 @@ data class DeletedGoalUndo(
 @HiltViewModel
 class GoalsViewModel @Inject constructor(
     private val repo: GoalRepository,
-    settingsStore: SettingsStore,
+    private val settingsStore: SettingsStore,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -179,6 +184,9 @@ class GoalsViewModel @Inject constructor(
     val amountsVisible: StateFlow<Boolean> = settingsStore.settings
         .map { it.amountsVisible }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+    val monthlyIncomeCents: StateFlow<Long> = settingsStore.settings
+        .map { runCatching { it.salarySources.monthlyEquivalentCents() }.getOrDefault(0L) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     private val refreshVersion = MutableStateFlow(0)
     private val _isRefreshing = MutableStateFlow(false)
@@ -318,6 +326,7 @@ fun GoalsScreen(
     val items = (goalsState as? UiState.Loaded<List<Goal>>)?.data.orEmpty()
     val currency by vm.baseCurrency.collectAsState()
     val amountsVisible by vm.amountsVisible.collectAsState()
+    val monthlyIncomeCents by vm.monthlyIncomeCents.collectAsState()
     val filterStatus by vm.filterStatus.collectAsState()
     val filterPriority by vm.filterPriority.collectAsState()
     val pendingUndo by vm.pendingUndo.collectAsState()
@@ -511,6 +520,7 @@ fun GoalsScreen(
                                 goal = goal,
                                 currency = currency,
                                 amountsVisible = amountsVisible,
+                                monthlyIncomeCents = monthlyIncomeCents,
                                 suggestedSavings = vm.getSuggestedMonthlySavings(goal),
                                 onDeposit = { depositingGoal = goal },
                                 onClick = {
@@ -553,6 +563,7 @@ private fun GoalCard(
     goal: Goal,
     currency: String,
     amountsVisible: Boolean,
+    monthlyIncomeCents: Long,
     suggestedSavings: Long?,
     onDeposit: () -> Unit,
     onClick: () -> Unit,
@@ -760,15 +771,26 @@ private fun GoalCard(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(
-                            R.string.goals_suggested_saving_labeled,
-                            if (amountsVisible) money(suggestedSavings, currency) else stringResource(R.string.dashboard_amount_hidden)
-                        ),
-                        style = MaterialTheme.typography.labelSmall.withTabularFigures(),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Column {
+                        Text(
+                            text = stringResource(
+                                R.string.goals_suggested_saving_labeled,
+                                if (amountsVisible) money(suggestedSavings, currency) else stringResource(R.string.dashboard_amount_hidden)
+                            ),
+                            style = MaterialTheme.typography.labelSmall.withTabularFigures(),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.Medium
+                        )
+                        if (amountsVisible && monthlyIncomeCents > 0L) {
+                            val incomePercentage = suggestedSavingsIncomePercentage(suggestedSavings, monthlyIncomeCents)
+                            Text(
+                                text = stringResource(R.string.goals_suggested_saving_income_percent, incomePercentage),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (incomePercentage > 50) ExtendedTheme.warning
+                                else MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
                 }
             }
 
@@ -800,6 +822,7 @@ fun GoalDetailScreen(
     val movements by movementsFlow.collectAsState(initial = emptyList())
     val currency by vm.baseCurrency.collectAsState()
     val amountsVisible by vm.amountsVisible.collectAsState()
+    val monthlyIncomeCents by vm.monthlyIncomeCents.collectAsState()
 
     var showDepositDialog by rememberSaveable { mutableStateOf(false) }
     var showWithdrawDialog by rememberSaveable { mutableStateOf(false) }
@@ -1105,6 +1128,15 @@ fun GoalDetailScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
+                            if (amountsVisible && monthlyIncomeCents > 0L) {
+                                val incomePercentage = suggestedSavingsIncomePercentage(suggestedSavings, monthlyIncomeCents)
+                                Text(
+                                    text = stringResource(R.string.goals_suggested_saving_income_percent, incomePercentage),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (incomePercentage > 50) ExtendedTheme.warning
+                                    else MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
                             Text(
                                 text = stringResource(R.string.goals_days_to_target_format, daysLeft, monthsApprox),
                                 style = MaterialTheme.typography.bodySmall,

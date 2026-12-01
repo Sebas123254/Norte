@@ -10,6 +10,19 @@ import org.junit.Test
 class DebtPrioritizerTest {
 
     @Test
+    fun effectiveDebtBudgetUsesIncomePercentageAndFallsBackToFixedAmount() {
+        assertEquals(5_000L, calculateEffectiveDebtBudgetCents(8_000L, 25, 20_000L))
+        assertEquals(8_000L, calculateEffectiveDebtBudgetCents(8_000L, 25, 0L))
+        assertEquals(8_000L, calculateEffectiveDebtBudgetCents(8_000L, 0, 20_000L))
+    }
+
+    @Test
+    fun minimumIncomePercentageRoundsAndAvoidsLongOverflow() {
+        assertEquals(41, minimumIncomePercentage(405L, 1_000L))
+        assertEquals(100, minimumIncomePercentage(Long.MAX_VALUE, Long.MAX_VALUE))
+    }
+
+    @Test
     fun snowballPrioritizesSmallestUnpaidBalanceAndKeepsPaidLast() {
         val debts = listOf(
             debt("large", amount = 900_00L, rate = 4f),

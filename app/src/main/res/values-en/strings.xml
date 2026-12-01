@@ -187,6 +187,11 @@
     <string name="debts_payment_plan_hint">Cover the minimum payments and allocate any extra money using your selected strategy. This is a monthly estimate and does not project future interest.</string>
     <string name="debts_plan_salary_summary">Income %1$s: %2$s (estimated monthly equivalent: %3$s)</string>
     <string name="debts_plan_budget_summary">Monthly debt repayment budget: %1$s</string>
+    <string name="debts_plan_mode_fixed">Fixed amount</string>
+    <string name="debts_plan_mode_percentage">Percentage</string>
+    <string name="debts_plan_percent_label">Percentage of monthly income</string>
+    <string name="debts_plan_budget_percent">(%1$d%% of your income)</string>
+    <string name="debts_plan_budget_preview">Estimated budget: %1$s</string>
     <string name="debts_plan_not_configured">Set how much you plan to put toward debt each month to see suggested payments.</string>
     <string name="debts_plan_underfunded">The budget (%1$s) is not enough to cover the minimum payments (%2$s).</string>
     <string name="debts_plan_recommended_payment">Suggested payment this month: %1$s</string>
@@ -205,6 +210,10 @@
 
     <string name="salary_frequency_monthly">Monthly</string>
     <string name="debts_plan_monthly_budget_label">Monthly amount for debt payments</string>
+    <string name="debts_plan_income_summary">Estimated monthly income: %1$s · Minimums: %2$s (%3$d%% of income)</string>
+    <string name="debts_plan_chip_percent">%1$d%% of income</string>
+    <string name="debts_plan_chip_minimums">Minimums only</string>
+    <string name="debts_plan_income_hint">Calculated from your recurring salaries</string>
     <string name="debts_plan_salary_invalid">Enter a valid income greater than zero.</string>
     <string name="debts_plan_salary_too_large">This income is too large to calculate a monthly amount.</string>
     <string name="debts_plan_budget_invalid">Enter a valid monthly budget greater than zero.</string>
@@ -374,6 +383,7 @@
     <string name="goals_filter_completed_count">Completed (%1$d)</string>
     <string name="goals_priority_format">Priority %1$s</string>
     <string name="goals_suggested_saving_labeled">Suggested: %1$s / month</string>
+    <string name="goals_suggested_saving_income_percent">≈ %1$d%% of your monthly income</string>
     <string name="goals_target_date_summary">Target date: %1$s (%2$s)</string>
     <string name="goals_days_remaining_detail">%1$d days remaining</string>
     <string name="goals_expired">Expired</string>

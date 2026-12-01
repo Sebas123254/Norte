@@ -62,6 +62,7 @@ data class AppSettings(
     val paymentStrategy: PaymentStrategy? = null,
     val salarySources: List<SalarySource> = emptyList(),
     val monthlyDebtBudgetCents: Long = 0L,
+    val monthlyDebtBudgetPercent: Int = 0,
     val appLockEnabled: Boolean = false,
     val amountsVisible: Boolean = true
 )
@@ -111,6 +112,7 @@ class SettingsStore @Inject constructor(
         val LEGACY_SALARY_PER_FORTNIGHT_CENTS = longPreferencesKey("salary_per_fortnight_cents")
         val SALARY_FREQUENCY = stringPreferencesKey("salary_frequency")
         val MONTHLY_DEBT_BUDGET_CENTS = longPreferencesKey("monthly_debt_budget_cents")
+        val MONTHLY_DEBT_BUDGET_PERCENT = intPreferencesKey("monthly_debt_budget_percent")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -139,6 +141,7 @@ class SettingsStore @Inject constructor(
                 )
             },
             monthlyDebtBudgetCents = (p[Keys.MONTHLY_DEBT_BUDGET_CENTS] ?: 0L).coerceAtLeast(0L),
+            monthlyDebtBudgetPercent = (p[Keys.MONTHLY_DEBT_BUDGET_PERCENT] ?: 0).coerceIn(0, 100),
             appLockEnabled = p[Keys.APP_LOCK] ?: false,
             amountsVisible = p[Keys.AMOUNTS_VISIBLE] ?: true
         )
@@ -184,6 +187,13 @@ class SettingsStore @Inject constructor(
         require(monthlyDebtBudgetCents >= 0L)
         context.dataStore.edit { preferences ->
             preferences[Keys.MONTHLY_DEBT_BUDGET_CENTS] = monthlyDebtBudgetCents
+        }
+    }
+
+    suspend fun setMonthlyDebtBudgetPercent(percent: Int) {
+        require(percent in 0..100)
+        context.dataStore.edit { preferences ->
+            preferences[Keys.MONTHLY_DEBT_BUDGET_PERCENT] = percent
         }
     }
 

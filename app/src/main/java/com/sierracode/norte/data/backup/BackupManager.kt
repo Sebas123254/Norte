@@ -335,6 +335,7 @@ class BackupManager @Inject constructor(
         put("themeConfig", s.themeConfig.name)
         put("defaultReminderDays", s.defaultReminderDays)
         put("monthlyDebtBudgetCents", s.monthlyDebtBudgetCents)
+        put("monthlyDebtBudgetPercent", s.monthlyDebtBudgetPercent)
         s.paymentStrategy?.let { put("paymentStrategy", it.name) }
         put(
             "salarySources",
