@@ -14,7 +14,7 @@ import com.sierracode.norte.data.local.entity.*
         Goal::class, Debt::class,
         GoalMovement::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -25,7 +25,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun debtDao(): DebtDao
 
     companion object {
-        const val SCHEMA_VERSION = 7
+        const val SCHEMA_VERSION = 8
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -122,6 +122,13 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE debts ADD COLUMN `type` TEXT NOT NULL DEFAULT 'OTRA'")
+            }
+        }
+
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE documents ADD COLUMN `attachmentUris` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE documents SET attachmentUris = fileUri WHERE fileUri IS NOT NULL AND fileUri != ''")
             }
         }
     }

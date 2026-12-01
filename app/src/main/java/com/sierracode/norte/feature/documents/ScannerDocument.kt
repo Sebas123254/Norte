@@ -1,6 +1,9 @@
 package com.sierracode.norte.feature.documents
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
@@ -14,15 +17,19 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import coil.compose.AsyncImage
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -53,7 +60,7 @@ class ScannerViewModel @Inject constructor(
     private val settingsStore: SettingsStore
 ) : ViewModel() {
 
-    fun saveScanned(fileUri: String?, name: String, onDone: () -> Unit) = viewModelScope.launch {
+    fun saveScanned(fileUris: List<String>, name: String, onDone: () -> Unit) = viewModelScope.launch {
         repo.upsert(
             Document(
                 ownerName = "Yo",
@@ -63,7 +70,8 @@ class ScannerViewModel @Inject constructor(
                 issueDateEpochDay = LocalDate.now().toEpochDay(),
                 expiryDateEpochDay = null,
                 reminderLeadDays = settingsStore.settings.first().defaultReminderDays,
-                fileUri = fileUri
+                fileUri = fileUris.firstOrNull(),
+                attachmentUris = fileUris
             )
         )
         onDone()
@@ -83,8 +91,11 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
     val lifecycleOwner = LocalLifecycleOwner.current
     val defaultName = stringResource(R.string.documents_scanner_default_name)
 
-    var pendingUri by remember { mutableStateOf<String?>(null) }
-    var scannedName by remember { mutableStateOf(defaultName) }
+    var pendingPhotoUris by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var scannedName by rememberSaveable { mutableStateOf(defaultName) }
+    var showSaveDialog by rememberSaveable { mutableStateOf(false) }
+    var saved by rememberSaveable { mutableStateOf(false) }
+    var isCapturing by remember { mutableStateOf(false) }
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -98,9 +109,30 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
         if (!hasPermission) permLauncher.launch(Manifest.permission.CAMERA)
     }
 
-    fun discardPendingScan() {
-        pendingUri?.let { File(Uri.parse(it).path!!).delete() }
-        pendingUri = null
+    val latestPendingPhotoUris by rememberUpdatedState(pendingPhotoUris)
+    val latestSaved by rememberUpdatedState(saved)
+    val activity = remember(context) { context.findActivity() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!latestSaved && activity?.isChangingConfigurations != true) {
+                latestPendingPhotoUris.forEach(::deletePendingPhoto)
+            }
+        }
+    }
+
+    fun submitDocument(fileUris: List<String>, name: String) {
+        vm.saveScanned(fileUris, name) {
+            saved = true
+            nav.popBackStack()
+        }
+    }
+
+    fun continueWithoutPhoto() {
+        pendingPhotoUris.forEach(::deletePendingPhoto)
+        pendingPhotoUris = arrayListOf()
+        showSaveDialog = false
+        submitDocument(emptyList(), defaultName)
     }
 
     if (!hasPermission) {
@@ -113,7 +145,7 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
                 Text(stringResource(R.string.scanner_ui_camera_permission_required))
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = { permLauncher.launch(Manifest.permission.CAMERA) }) { Text(stringResource(R.string.scanner_ui_grant_permission)) }
-                OutlinedButton(onClick = { vm.saveScanned(null, defaultName) { nav.popBackStack() } }) { Text(stringResource(R.string.scanner_ui_create_without_photo)) }
+                OutlinedButton(onClick = { continueWithoutPhoto() }) { Text(stringResource(R.string.scanner_ui_create_without_photo)) }
             }
             ScannerBackButton(Modifier.align(Alignment.TopStart).statusBarsPadding(), nav)
         }
@@ -146,71 +178,148 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
 
             ScannerBackButton(Modifier.align(Alignment.TopStart).statusBarsPadding(), nav)
 
-            Row(
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(onClick = { vm.saveScanned(null, defaultName) { nav.popBackStack() } }) {
+                if (pendingPhotoUris.isNotEmpty()) {
+                    Text(stringResource(R.string.scanner_ui_photos_taken, pendingPhotoUris.size))
+                }
+                if (pendingPhotoUris.size >= MAX_SCANNER_PHOTOS) {
+                    Text(
+                        stringResource(R.string.scanner_ui_max_photos_reached),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled = pendingPhotoUris.size < MAX_SCANNER_PHOTOS && !isCapturing,
+                        onClick = {
+                            isCapturing = true
+                            val photosBeforeCapture = pendingPhotoUris
+                            val dir = File(context.filesDir, "attachments").apply { mkdirs() }
+                            val file = File(dir, "captura_${System.currentTimeMillis()}.jpg")
+                            imageCapture.takePicture(
+                                ImageCapture.OutputFileOptions.Builder(file).build(),
+                                ContextCompat.getMainExecutor(context),
+                                object : ImageCapture.OnImageSavedCallback {
+                                    override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                                        if (photosBeforeCapture.isEmpty()) scannedName = defaultName
+                                        pendingPhotoUris = ArrayList(photosBeforeCapture + Uri.fromFile(file).toString())
+                                        isCapturing = false
+                                        showSaveDialog = true
+                                    }
+
+                                    override fun onError(exc: ImageCaptureException) {
+                                        isCapturing = false
+                                        file.delete()
+                                        Log.e("Scanner", "Error al capturar", exc)
+                                        Toast.makeText(context, context.getString(R.string.scanner_ui_capture_error, exc.message), Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            )
+                        }
+                    ) {
+                        Text(stringResource(R.string.scanner_ui_capture_photo))
+                    }
+                    if (pendingPhotoUris.isNotEmpty()) {
+                        OutlinedButton(
+                            enabled = !isCapturing,
+                            onClick = { showSaveDialog = true }
+                        ) {
+                            Text(stringResource(R.string.scanner_ui_view_photos, pendingPhotoUris.size))
+                        }
+                    }
+                }
+                TextButton(
+                    enabled = !isCapturing,
+                    onClick = { continueWithoutPhoto() }
+                ) {
                     Text(stringResource(R.string.scanner_ui_create_without_photo))
                 }
-                Button(onClick = {
-                    val dir = File(context.filesDir, "attachments").apply { mkdirs() }
-                    val file = File(dir, "captura_${System.currentTimeMillis()}.jpg")
-                    imageCapture.takePicture(
-                        ImageCapture.OutputFileOptions.Builder(file).build(),
-                        ContextCompat.getMainExecutor(context),
-                        object : ImageCapture.OnImageSavedCallback {
-                            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                                scannedName = defaultName
-                                pendingUri = Uri.fromFile(file).toString()
-                            }
-
-                            override fun onError(exc: ImageCaptureException) {
-                                Log.e("Scanner", "Error al capturar", exc)
-                                Toast.makeText(context, context.getString(R.string.scanner_ui_capture_error, exc.message), Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    )
-                }) { Text(stringResource(R.string.scanner_ui_capture_photo)) }
             }
         }
     }
 
-    if (pendingUri != null) {
+    if (showSaveDialog && pendingPhotoUris.isNotEmpty()) {
         AlertDialog(
-            onDismissRequest = { discardPendingScan() },
+            onDismissRequest = { showSaveDialog = false },
             title = { Text(stringResource(R.string.documents_scanner_dialog_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AsyncImage(
-                        model = pendingUri,
-                        contentDescription = stringResource(R.string.document_detail_scanned_image),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().height(180.dp).clip(MaterialTheme.shapes.medium)
+                    Text(
+                        stringResource(R.string.scanner_ui_photo_help, pendingPhotoUris.size, MAX_SCANNER_PHOTOS),
+                        style = MaterialTheme.typography.bodyMedium
                     )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(pendingPhotoUris) { index, uri ->
+                            Box(Modifier.size(96.dp)) {
+                                AsyncImage(
+                                    model = uri,
+                                    contentDescription = stringResource(R.string.document_detail_scanned_image),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        deletePendingPhoto(uri)
+                                        pendingPhotoUris = ArrayList(pendingPhotoUris.filterIndexed { itemIndex, _ -> itemIndex != index })
+                                        if (pendingPhotoUris.isEmpty()) showSaveDialog = false
+                                    },
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.document_form_remove_attachment)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (pendingPhotoUris.size >= MAX_SCANNER_PHOTOS) {
+                        Text(
+                            stringResource(R.string.scanner_ui_max_photos_reached),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     OutlinedTextField(
-                    value = scannedName,
-                    onValueChange = { scannedName = it },
-                    label = { Text(stringResource(R.string.documents_scanner_name_label)) },
-                    singleLine = true
+                        value = scannedName,
+                        onValueChange = { scannedName = it },
+                        label = { Text(stringResource(R.string.documents_scanner_name_label)) },
+                        singleLine = true
                     )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val uri = pendingUri ?: return@TextButton
-                    vm.saveScanned(uri, scannedName.ifBlank { defaultName }) {
-                        nav.popBackStack()
-                    }
+                    submitDocument(pendingPhotoUris, scannedName.ifBlank { defaultName })
                 }) {
                     Text(stringResource(R.string.documents_scanner_save_button))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { discardPendingScan() }) {
-                    Text(stringResource(R.string.action_cancel))
+                if (pendingPhotoUris.size < MAX_SCANNER_PHOTOS) {
+                    TextButton(onClick = { showSaveDialog = false }) {
+                        Text(stringResource(R.string.scanner_ui_add_another_photo))
+                    }
                 }
             }
         )
     }
+}
+
+private const val MAX_SCANNER_PHOTOS = 6
+
+private fun deletePendingPhoto(uri: String) {
+    File(Uri.parse(uri).path!!).delete()
+}
+
+private fun Context.findActivity(): Activity? {
+    var currentContext: Context = this
+    while (currentContext is ContextWrapper) {
+        if (currentContext is Activity) return currentContext
+        currentContext = currentContext.baseContext
+    }
+    return null
 }

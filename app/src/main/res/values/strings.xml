@@ -551,6 +551,9 @@
     <string name="document_form_attachment_section">Archivo y notas (opcional)</string>
     <string name="document_form_attach_file">Adjuntar foto o PDF</string>
     <string name="document_form_file_ready">Archivo listo para guardar</string>
+    <string name="document_form_attachment_limit">Puedes adjuntar un máximo de 6 archivos.</string>
+    <string name="document_form_front_back_help">Agrega frente y reverso</string>
+    <string name="document_detail_attachment_count">%1$d de %2$d</string>
     <string name="document_form_remove_attachment">Quitar archivo adjunto</string>
     <string name="document_form_notes_label">Notas</string>
     <string name="document_form_notes_hint">Añade algún detalle útil</string>
@@ -608,5 +611,10 @@
     <string name="scanner_ui_create_without_photo">Continuar sin foto</string>
     <string name="scanner_ui_capture_error">Error: %1$s</string>
     <string name="scanner_ui_capture_photo">Capturar foto</string>
+    <string name="scanner_ui_photo_help">Foto %1$d de %2$d. Si es licencia o ID, agrega también el reverso.</string>
+    <string name="scanner_ui_add_another_photo">Agregar otra foto</string>
+    <string name="scanner_ui_view_photos">Ver fotos (%1$d)</string>
+    <string name="scanner_ui_photos_taken">%1$d fotos tomadas</string>
+    <string name="scanner_ui_max_photos_reached">Máximo de fotos alcanzado</string>
     <string name="goal_ui_already_purchased">Ya la compré</string>
 </resources>

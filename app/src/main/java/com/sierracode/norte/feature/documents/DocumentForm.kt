@@ -18,6 +18,7 @@ import com.sierracode.norte.ui.AppHapticEvent
 import com.sierracode.norte.ui.rememberAppHaptics
 import com.sierracode.norte.data.local.entity.Document
 import com.sierracode.norte.data.local.entity.DocumentType
+import com.sierracode.norte.data.local.entity.allAttachments
 import com.sierracode.norte.data.local.repository.DocumentRepository
 import com.sierracode.norte.data.settings.SettingsStore
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -62,6 +63,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
 
+private const val MAX_DOCUMENT_ATTACHMENTS = 6
+
 @HiltViewModel
 class DocumentFormViewModel @Inject constructor(
     private val repo: DocumentRepository,
@@ -74,20 +77,20 @@ class DocumentFormViewModel @Inject constructor(
     fun save(
         id: String?,
         name: String, category: String, owner: String, type: DocumentType,
-        issue: LocalDate?, expiry: LocalDate?, notes: String, fileUri: String?,
+        issue: LocalDate?, expiry: LocalDate?, notes: String, attachmentUris: List<String>,
         onDone: () -> Unit
     ) = viewModelScope.launch {
         val existing = id?.let { repo.getById(it) }
         if (id != null && existing == null) return@launch
 
         val lead = existing?.reminderLeadDays ?: settingsStore.settings.first().defaultReminderDays
-        val savedFileUri = if (existing != null && fileUri == existing.fileUri) {
-            fileUri
-        } else {
-            fileUri?.let { originalFileUri ->
+        val savedAttachmentUris = attachmentUris.map { originalUri ->
+            if (originalUri.startsWith("file:")) {
+                originalUri
+            } else {
                 try {
                     withContext(Dispatchers.IO) {
-                        val uri = Uri.parse(originalFileUri)
+                        val uri = Uri.parse(originalUri)
                         val mime = context.contentResolver.getType(uri)
                         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
                         val dir = File(context.filesDir, "attachments").apply { mkdirs() }
@@ -100,7 +103,7 @@ class DocumentFormViewModel @Inject constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    originalFileUri
+                    originalUri
                 }
             }
         }
@@ -113,7 +116,8 @@ class DocumentFormViewModel @Inject constructor(
                 documentType = type,
                 issueDateEpochDay = issue?.toEpochDay(),
                 expiryDateEpochDay = expiryDateEpochDay,
-                fileUri = savedFileUri,
+                fileUri = savedAttachmentUris.firstOrNull(),
+                attachmentUris = savedAttachmentUris,
                 notes = notes.ifBlank { null },
                 lastNotifiedHito = if (expiryDateEpochDay != existing.expiryDateEpochDay) null
                 else existing.lastNotifiedHito
@@ -127,7 +131,8 @@ class DocumentFormViewModel @Inject constructor(
                 issueDateEpochDay = issue?.toEpochDay(),
                 expiryDateEpochDay = expiryDateEpochDay,
                 reminderLeadDays = lead,
-                fileUri = savedFileUri,
+                fileUri = savedAttachmentUris.firstOrNull(),
+                attachmentUris = savedAttachmentUris,
                 notes = notes.ifBlank { null }
             )
         }
@@ -154,7 +159,8 @@ fun DocumentFormScreen(
     val type = DocumentType.valueOf(typeName)
     var issueEpoch by rememberSaveable { mutableStateOf<Long?>(null) }
     var expiryEpoch by rememberSaveable { mutableStateOf<Long?>(null) }
-    var fileUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var attachmentUris by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var attachmentLimitExceeded by rememberSaveable { mutableStateOf(false) }
     var loaded by rememberSaveable { mutableStateOf(false) }
     var typeMenu by rememberSaveable { mutableStateOf(false) }
     var nameSubmitted by rememberSaveable { mutableStateOf(false) }
@@ -170,14 +176,14 @@ fun DocumentFormScreen(
                 typeName = document.documentType.name
                 issueEpoch = document.issueDateEpochDay
                 expiryEpoch = document.expiryDateEpochDay
-                fileUri = document.fileUri
+                attachmentUris = ArrayList(document.allAttachments())
             }
             loaded = true
         }
     }
 
-    val attachmentName = remember(fileUri) {
-        fileUri?.let { value ->
+    val attachmentNames = remember(attachmentUris) {
+        attachmentUris.map { value ->
             val uri = Uri.parse(value)
             runCatching {
                 context.contentResolver.query(
@@ -193,13 +199,20 @@ fun DocumentFormScreen(
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val newUris = uris.map(Uri::toString).distinct().filterNot(attachmentUris::contains)
+        val remainingSlots = (MAX_DOCUMENT_ATTACHMENTS - attachmentUris.size).coerceAtLeast(0)
+        val acceptedUris = newUris.take(remainingSlots)
+        acceptedUris.forEach { uriString ->
             runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.contentResolver.takePersistableUriPermission(
+                    Uri.parse(uriString),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
             }
-            fileUri = uri.toString()
         }
+        attachmentLimitExceeded = newUris.size > remainingSlots
+        attachmentUris = ArrayList(attachmentUris + acceptedUris)
     }
 
     Scaffold(
@@ -358,18 +371,35 @@ fun DocumentFormScreen(
                     ) {
                         Icon(Icons.Filled.AttachFile, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(if (fileUri == null) R.string.document_form_attach_file else R.string.document_form_file_ready))
+                        Text(stringResource(if (attachmentUris.isEmpty()) R.string.document_form_attach_file else R.string.document_form_file_ready))
                     }
-                    attachmentName?.let { fileName ->
+                    if (attachmentLimitExceeded) {
+                        Text(
+                            stringResource(R.string.document_form_attachment_limit),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if ((type == DocumentType.LICENCIA || type == DocumentType.TARJETA || type == DocumentType.PASAPORTE) && attachmentUris.size < 2) {
+                        Text(
+                            stringResource(R.string.document_form_front_back_help),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    attachmentUris.forEachIndexed { index, uri ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                fileName,
+                                attachmentNames.getOrNull(index) ?: uri,
                                 style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            IconButton(onClick = { fileUri = null }) {
+                            IconButton(onClick = {
+                                attachmentUris = ArrayList(attachmentUris.filterIndexed { itemIndex, _ -> itemIndex != index })
+                                attachmentLimitExceeded = false
+                            }) {
                                 Icon(
                                     Icons.Filled.Close,
                                     contentDescription = stringResource(R.string.document_form_remove_attachment)
@@ -406,7 +436,7 @@ fun DocumentFormScreen(
                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                     isSaving = true
-                    vm.save(documentId, name, category, owner, type, issueEpoch?.let { LocalDate.ofEpochDay(it) }, expiryEpoch?.let { LocalDate.ofEpochDay(it) }, notes, fileUri) {
+                    vm.save(documentId, name, category, owner, type, issueEpoch?.let { LocalDate.ofEpochDay(it) }, expiryEpoch?.let { LocalDate.ofEpochDay(it) }, notes, attachmentUris) {
                         isSaving = false
                         haptics.perform(AppHapticEvent.Confirm)
                         nav.popBackStack()

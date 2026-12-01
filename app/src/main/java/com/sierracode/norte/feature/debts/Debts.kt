@@ -418,7 +418,7 @@ fun DebtsScreen(
     val amountsVisible by vm.amountsVisible.collectAsState()
     val monthlyIncomeCents by vm.monthlyIncomeCents.collectAsState()
 
-    var showAddDialog by rememberSaveable { mutableStateOf(openAddDialog) }
+    var showAddDialog by rememberSaveable(openAddDialog) { mutableStateOf(openAddDialog) }
     var showPlanConfigDialog by rememberSaveable { mutableStateOf(false) }
     var payingDebt by remember { mutableStateOf<Debt?>(null) }
     var editingDebt by remember { mutableStateOf<Debt?>(null) }

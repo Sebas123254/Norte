@@ -2,6 +2,7 @@ package com.sierracode.norte.data.backup
 
 import android.content.Context
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import androidx.room.withTransaction
 import com.sierracode.norte.data.local.AppDatabase
 import com.sierracode.norte.data.local.dao.DebtDao
@@ -93,8 +94,14 @@ class BackupManager @Inject constructor(
 
             // 3. Adjuntos referenciados en Document
             documents.forEach { doc ->
-                doc.fileUri?.let { uriStr ->
-                    exportSingleAttachment(uriStr, "doc_${doc.id}", zipOut, addedAttachmentNames)
+                doc.allAttachments().forEachIndexed { index, uriStr ->
+                    exportSingleAttachment(
+                        uriStr,
+                        "doc_${doc.id}_${index + 1}",
+                        zipOut,
+                        addedAttachmentNames,
+                        zipEntryName = documentAttachmentZipName(doc.id, index, uriStr)
+                    )
                 }
             }
 
@@ -114,10 +121,11 @@ class BackupManager @Inject constructor(
         uriStr: String,
         fallbackName: String,
         zipOut: ZipOutputStream,
-        addedNames: MutableSet<String>
+        addedNames: MutableSet<String>,
+        zipEntryName: String? = null
     ) {
         val uri = Uri.parse(uriStr)
-        val filename = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: fallbackName
+        val filename = zipEntryName ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: fallbackName
         if (addedNames.add(filename)) {
             val stream = runCatching {
                 if (uri.scheme == "file") {
@@ -317,6 +325,18 @@ class BackupManager @Inject constructor(
         return "\"$escaped\""
     }
 
+    private fun documentAttachmentZipName(documentId: String, index: Int, uriStr: String): String {
+        val uri = Uri.parse(uriStr)
+        val sourceName = uri.lastPathSegment?.substringAfterLast('/')
+        val extension = sourceName
+            ?.substringAfterLast('.', "")
+            ?.takeIf { it.isNotBlank() }
+            ?: runCatching { context.contentResolver.getType(uri) }.getOrNull()
+                ?.let(MimeTypeMap.getSingleton()::getExtensionFromMimeType)
+        val safeId = documentId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        return "doc_${safeId}_${index + 1}" + extension?.let { ".$it" }.orEmpty()
+    }
+
     private fun resolveRestoredUri(rawUri: String?, attachmentsDir: File): String? {
         if (rawUri.isNullOrBlank() || rawUri == "null") return null
         val filename = Uri.parse(rawUri).lastPathSegment?.substringAfterLast('/') ?: return rawUri
@@ -365,7 +385,11 @@ class BackupManager @Inject constructor(
                 d.issueDateEpochDay?.let { put("issueDateEpochDay", it) }
                 d.expiryDateEpochDay?.let { put("expiryDateEpochDay", it) }
                 put("reminderLeadDays", d.reminderLeadDays)
-                d.fileUri?.let { put("fileUri", it) }
+                val backupAttachmentUris = d.allAttachments().mapIndexed { index, uri ->
+                    "$ATTACHMENTS_DIR_NAME/${documentAttachmentZipName(d.id, index, uri)}"
+                }
+                put("attachmentUris", JSONArray().apply { backupAttachmentUris.forEach { put(it) } })
+                backupAttachmentUris.firstOrNull()?.let { put("fileUri", it) }
                 d.notes?.let { put("notes", it) }
                 d.lastNotifiedHito?.let { put("lastNotifiedHito", it) }
             }
@@ -460,7 +484,13 @@ class BackupManager @Inject constructor(
         for (i in 0 until array.length()) {
             val obj = array.getJSONObject(i)
             val rawFileUri = obj.optString("fileUri").takeIf { it.isNotBlank() && it != "null" }
-            val resolvedUri = resolveRestoredUri(rawFileUri, attachmentsDir)
+            val rawAttachmentUris = obj.optJSONArray("attachmentUris")?.let { attachmentArray ->
+                (0 until attachmentArray.length()).mapNotNull { index ->
+                    attachmentArray.optString(index).takeIf { it.isNotBlank() && it != "null" }
+                }
+            }?.takeIf { it.isNotEmpty() } ?: listOfNotNull(rawFileUri)
+            val resolvedAttachmentUris = rawAttachmentUris.mapNotNull { resolveRestoredUri(it, attachmentsDir) }
+            val resolvedUri = resolvedAttachmentUris.firstOrNull()
 
             list.add(
                 Document(
@@ -473,6 +503,7 @@ class BackupManager @Inject constructor(
                     expiryDateEpochDay = if (obj.has("expiryDateEpochDay") && !obj.isNull("expiryDateEpochDay")) obj.getLong("expiryDateEpochDay") else null,
                     reminderLeadDays = obj.optInt("reminderLeadDays", 60),
                     fileUri = resolvedUri,
+                    attachmentUris = resolvedAttachmentUris,
                     notes = if (obj.has("notes") && !obj.isNull("notes")) obj.getString("notes") else null,
                     lastNotifiedHito = if (obj.has("lastNotifiedHito") && !obj.isNull("lastNotifiedHito")) obj.getInt("lastNotifiedHito") else null
                 )

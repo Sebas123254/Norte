@@ -21,8 +21,8 @@ class AppDatabaseMigrationTest {
     )
 
     @Test
-    fun migrationFromVersion2To7PreservesLegacyData() {
-        val databaseName = "migration-v2-to-v7-test"
+    fun migrationFromVersion2To8PreservesLegacyData() {
+        val databaseName = "migration-v2-to-v8-test"
         val legacyDatabase = helper.createDatabase(databaseName, 2)
         legacyDatabase.execSQL(
             """
@@ -42,13 +42,14 @@ class AppDatabaseMigrationTest {
 
         val migratedDatabase = helper.runMigrationsAndValidate(
             databaseName,
-            7,
+            8,
             true,
             AppDatabase.MIGRATION_2_3,
             AppDatabase.MIGRATION_3_4,
             AppDatabase.MIGRATION_4_5,
             AppDatabase.MIGRATION_5_6,
-            AppDatabase.MIGRATION_6_7
+            AppDatabase.MIGRATION_6_7,
+            AppDatabase.MIGRATION_7_8
         )
         try {
             migratedDatabase.query(
@@ -75,6 +76,37 @@ class AppDatabaseMigrationTest {
             migratedDatabase.query("SELECT type FROM debts WHERE id = 'legacy-debt'").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("OTRA", cursor.getString(0))
+                assertFalse(cursor.moveToNext())
+            }
+        } finally {
+            migratedDatabase.close()
+            InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
+    fun migrationFromVersion7To8CopiesLegacyFileUriToAttachments() {
+        val databaseName = "migration-v7-to-v8-documents-test"
+        val legacyDatabase = helper.createDatabase(databaseName, 7)
+        legacyDatabase.execSQL(
+            "INSERT INTO `documents` (`id`, `ownerName`, `category`, `name`, `documentType`, `reminderLeadDays`, `fileUri`) " +
+                "VALUES ('legacy-document', 'Me', 'Identity', 'License', 'LICENCIA', 60, 'file:///documents/license.jpg')"
+        )
+        legacyDatabase.close()
+
+        val migratedDatabase = helper.runMigrationsAndValidate(
+            databaseName,
+            8,
+            true,
+            AppDatabase.MIGRATION_7_8
+        )
+        try {
+            migratedDatabase.query(
+                "SELECT fileUri, attachmentUris FROM documents WHERE id = 'legacy-document'"
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("file:///documents/license.jpg", cursor.getString(0))
+                assertEquals("file:///documents/license.jpg", cursor.getString(1))
                 assertFalse(cursor.moveToNext())
             }
         } finally {

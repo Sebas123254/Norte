@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -67,12 +68,11 @@ fun NorteNavHost(
         onDeepLinkHandled()
     }
     val backstack by nav.currentBackStackEntryAsState()
-    val current = backstack?.destination?.route
+    val current = backstack?.destination?.route?.substringBefore('?')
     val selectedRoute = when {
         current == Route.Documents.route || current == "scanner" || current?.startsWith("document_form") == true || current?.startsWith("document/") == true -> Route.Documents.route
         current?.startsWith("expenses/") == true -> Route.Expenses.route
         current?.startsWith("goals/") == true -> Route.Goals.route
-        current == "debts/add" -> Route.Debts.route
         else -> current
     }
     val showBottomBar = bottomItems.any { it.route == current }
@@ -87,7 +87,7 @@ fun NorteNavHost(
                             selected = selectedRoute == item.route,
                             onClick = {
                                 nav.navigate(item.route) {
-                                    popUpTo(nav.graph.startDestinationId) { saveState = true }
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
                                     launchSingleTop = true
                                     restoreState = true
                                 }
@@ -120,8 +120,15 @@ fun NorteNavHost(
                 arguments = listOf(navArgument("expenseId") { type = NavType.StringType })
             ) { AddEditExpenseScreen(nav) }
             composable(Route.Goals.route) { GoalsScreen(nav) }
-            composable(Route.Debts.route) { DebtsScreen(nav) }
-            composable("debts/add") { DebtsScreen(nav, openAddDialog = true) }
+            composable(
+                route = "debts?add={add}",
+                arguments = listOf(navArgument("add") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                })
+            ) { entry ->
+                DebtsScreen(nav, openAddDialog = entry.arguments?.getBoolean("add") == true)
+            }
             composable(Route.Settings.route) { SettingsScreen(nav) }
             composable(Route.Statistics.route) { StatisticsScreen(nav) }
 

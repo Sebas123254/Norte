@@ -30,6 +30,7 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.sierracode.norte.R
 import com.sierracode.norte.data.local.entity.Document
+import com.sierracode.norte.data.local.entity.allAttachments
 import com.sierracode.norte.ui.components.DocumentStatusBadge
 import com.sierracode.norte.data.local.repository.DocumentRepository
 import com.sierracode.norte.ui.UiState
@@ -76,12 +77,15 @@ class DocumentDetailViewModel @Inject constructor(
 
     fun delete(doc: Document, onDone: () -> Unit) = viewModelScope.launch {
         repo.delete(doc)
-        if (doc.fileUri?.startsWith("file:") == true) {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    File(Uri.parse(doc.fileUri).path ?: "").takeIf { it.exists() }?.delete()
+        withContext(Dispatchers.IO) {
+            doc.allAttachments().asSequence()
+                .filter { it.startsWith("file:") }
+                .distinct()
+                .forEach { uri ->
+                    runCatching {
+                        File(Uri.parse(uri).path ?: "").takeIf { it.exists() }?.delete()
+                    }
                 }
-            }
         }
         onDone()
     }
@@ -138,7 +142,7 @@ fun DocumentDetailScreen(
                 }
                 is UiState.Loaded -> {
                     val document = state.data
-                    document.fileUri?.let {
+                    document.allAttachments().takeIf { it.isNotEmpty() }?.let {
                         AttachmentCard(it)
                     }
 
@@ -220,52 +224,66 @@ private fun DocumentDetailRow(label: String, value: String) {
 }
 
 @Composable
-private fun AttachmentCard(uri: String) {
+private fun AttachmentCard(uris: List<String>) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.document_detail_attachment), style = MaterialTheme.typography.titleMedium)
+            uris.forEachIndexed { index, uri ->
+                AttachmentItem(uri, index + 1, uris.size)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentItem(uri: String, index: Int, total: Int) {
     val context = LocalContext.current
     val isPdf = remember(uri) {
         uri.endsWith(".pdf", ignoreCase = true) ||
                 runCatching { context.contentResolver.getType(Uri.parse(uri)) }.getOrNull() == "application/pdf"
     }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.document_detail_attachment), style = MaterialTheme.typography.titleMedium)
-            if (isPdf) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Description, contentDescription = "PDF")
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.document_detail_pdf_file), style = MaterialTheme.typography.bodyMedium)
-                }
-                OutlinedButton(onClick = {
-                    try {
-                        val contentUri = if (uri.startsWith("file:")) {
-                            val file = File(Uri.parse(uri).path ?: "")
-                            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                        } else {
-                            Uri.parse(uri)
-                        }
-                        val intent = Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(contentUri, "application/pdf")
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        context.startActivity(intent)
-                    } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(context, context.getString(R.string.document_detail_pdf_app_missing), Toast.LENGTH_SHORT).show()
-                    } catch (_: SecurityException) {
-                        Toast.makeText(context, context.getString(R.string.document_detail_pdf_app_missing), Toast.LENGTH_SHORT).show()
-                    }
-                }) {
-                    Text(stringResource(R.string.document_detail_open_pdf))
-                }
-            } else {
-                AsyncImage(
-                    model = uri,
-                    contentDescription = stringResource(R.string.document_detail_scanned_image),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(300.dp)
-                        .clip(MaterialTheme.shapes.large)
-                )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            stringResource(R.string.document_detail_attachment_count, index, total),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (isPdf) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Description, contentDescription = "PDF")
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.document_detail_pdf_file), style = MaterialTheme.typography.bodyMedium)
             }
+            OutlinedButton(onClick = {
+                try {
+                    val contentUri = if (uri.startsWith("file:")) {
+                        val file = File(Uri.parse(uri).path ?: "")
+                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    } else {
+                        Uri.parse(uri)
+                    }
+                    val intent = Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(contentUri, "application/pdf")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, context.getString(R.string.document_detail_pdf_app_missing), Toast.LENGTH_SHORT).show()
+                } catch (_: SecurityException) {
+                    Toast.makeText(context, context.getString(R.string.document_detail_pdf_app_missing), Toast.LENGTH_SHORT).show()
+                }
+            }) {
+                Text(stringResource(R.string.document_detail_open_pdf))
+            }
+        } else {
+            AsyncImage(
+                model = uri,
+                contentDescription = stringResource(R.string.document_detail_scanned_image),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(300.dp)
+                    .clip(MaterialTheme.shapes.large)
+            )
         }
     }
 }

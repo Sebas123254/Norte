@@ -4,6 +4,10 @@ import androidx.room.TypeConverter
 import com.sierracode.norte.data.local.entity.*
 
 class Converters {
+    @TypeConverter fun stringListToString(value: List<String>): String = value.joinToString("\n")
+    @TypeConverter fun stringToStringList(value: String): List<String> =
+        if (value.isEmpty()) emptyList() else value.split('\n')
+
     @TypeConverter fun docTypeToString(v: DocumentType): String = v.name
     @TypeConverter fun stringToDocType(v: String): DocumentType = DocumentType.valueOf(v)
 

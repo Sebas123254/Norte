@@ -1,5 +1,6 @@
 package com.sierracode.norte.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import java.time.LocalDate
@@ -22,8 +23,13 @@ data class Document(
     val fileUri: String? = null,
     val notes: String? = null,
     // Último hito notificado (en días antes del vencimiento) para no repetir avisos del mismo tipo el mismo día
-    val lastNotifiedHito: Int? = null
+    val lastNotifiedHito: Int? = null,
+    @ColumnInfo(defaultValue = "''")
+    val attachmentUris: List<String> = emptyList()
 )
+
+fun Document.allAttachments(): List<String> =
+    attachmentUris.ifEmpty { listOfNotNull(fileUri) }
 
 enum class DocumentStatus { VIGENTE, POR_VENCER, VENCIDO }
 

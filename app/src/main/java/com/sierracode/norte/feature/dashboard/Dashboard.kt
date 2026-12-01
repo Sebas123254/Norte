@@ -357,6 +357,7 @@ fun DashboardScreen(
     var showSalarySection by rememberSaveable { mutableStateOf(false) }
     var showQuickActionsSheet by rememberSaveable { mutableStateOf(false) }
     var showQuickExpenseSheet by rememberSaveable { mutableStateOf(false) }
+    var pendingQuickAction by remember { mutableStateOf<QuickAction?>(null) }
     var showSalarySourceDialog by rememberSaveable { mutableStateOf(false) }
     var editingSalarySourceId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingSalarySourceId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -376,6 +377,20 @@ fun DashboardScreen(
             if (currentScroll > previousScroll) showFab = false
             else if (currentScroll < previousScroll) showFab = true
             previousScroll = currentScroll
+        }
+    }
+
+    LaunchedEffect(showQuickActionsSheet, pendingQuickAction) {
+        if (!showQuickActionsSheet && pendingQuickAction != null) {
+            when (pendingQuickAction) {
+                QuickAction.EXPENSE -> showQuickExpenseSheet = true
+                QuickAction.INCOME -> nav.navigate("expenses/add/INGRESO")
+                QuickAction.DOCUMENT -> nav.navigate("document_form")
+                QuickAction.GOAL -> nav.navigate("goals/create")
+                QuickAction.DEBT -> nav.navigate("debts?add=true") { launchSingleTop = true }
+                null -> Unit
+            }
+            pendingQuickAction = null
         }
     }
 
@@ -569,7 +584,7 @@ fun DashboardScreen(
                     currency = currency,
                     amountsVisible = amountsVisible,
                     onClick = { nav.navigate(Route.Debts.route) },
-                    onCreateClick = { nav.navigate("debts/add") }
+                    onCreateClick = { nav.navigate("debts?add=true") { launchSingleTop = true } }
                 )
                 is UiState.Loaded -> TotalDebtCard(
                     totalDebt = state.data.totalCents,
@@ -578,7 +593,7 @@ fun DashboardScreen(
                     currency = currency,
                     amountsVisible = amountsVisible,
                     onClick = { nav.navigate(Route.Debts.route) },
-                    onCreateClick = { nav.navigate("debts/add") }
+                    onCreateClick = { nav.navigate("debts?add=true") { launchSingleTop = true } }
                 )
             }
             }
@@ -630,15 +645,7 @@ fun DashboardScreen(
         QuickActionsSheet(
             sheetState = quickActionsSheetState,
             onDismissRequest = { showQuickActionsSheet = false },
-            onAction = { action ->
-                when (action) {
-                    QuickAction.EXPENSE -> showQuickExpenseSheet = true
-                    QuickAction.INCOME -> nav.navigate("expenses/add/INGRESO")
-                    QuickAction.DOCUMENT -> nav.navigate("document_form")
-                    QuickAction.GOAL -> nav.navigate("goals/create")
-                    QuickAction.DEBT -> nav.navigate("debts/add")
-                }
-            }
+            onAction = { action -> pendingQuickAction = action }
         )
     }
 
@@ -1591,10 +1598,10 @@ private fun QuickActionsSheet(
     val title = stringResource(R.string.dashboard_quick_actions_title)
 
     fun selectAction(action: QuickAction) {
+        onAction(action)
         scope.launch {
             sheetState.hide()
             onDismissRequest()
-            onAction(action)
         }
     }
 
