@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -13,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
@@ -28,6 +30,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -116,6 +119,12 @@ sealed interface DebtsUiState {
 
 data class DebtPlanConfig(val monthlyDebtBudgetCents: Long = 0L)
 
+data class DebtHeaderSummary(
+    val activeCount: Int,
+    val minimumTotalCents: Long,
+    val nextDueEpochDay: Long?
+)
+
 internal fun List<Debt>.toDebtsUiState(filter: DebtFilter, strategy: DebtStrategy): DebtsUiState {
     if (isEmpty()) return DebtsUiState.EmptyNoDebts
 
@@ -173,6 +182,32 @@ class DebtsViewModel @Inject constructor(
                 if (state !is UiState.Loading) _refreshingTotal.value = false
             }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
+
+    val debtHeaderSummary: StateFlow<DebtHeaderSummary> = repo.observeActive()
+        .map { activeDebts ->
+            var minimumTotalCents = 0L
+            activeDebts.forEach { debt ->
+                minimumTotalCents = try {
+                    Math.addExact(minimumTotalCents, debt.minimumPaymentCents)
+                } catch (_: ArithmeticException) {
+                    Long.MAX_VALUE
+                }
+            }
+            val todayEpochDay = LocalDate.now().toEpochDay()
+            DebtHeaderSummary(
+                activeCount = activeDebts.size,
+                minimumTotalCents = minimumTotalCents,
+                nextDueEpochDay = activeDebts.asSequence()
+                    .mapNotNull { it.dueDateEpochDay }
+                    .filter { it >= todayEpochDay }
+                    .minOrNull()
+            )
+        }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            DebtHeaderSummary(activeCount = 0, minimumTotalCents = 0L, nextDueEpochDay = null)
+        )
 
     val selectedStrategy = combine(
         settingsStore.settings.map { it.paymentStrategy to it.debtStrategy },
@@ -331,6 +366,7 @@ fun DebtsScreen(
     val pendingUndo by vm.pendingUndo.collectAsState()
     val totalActiveState by vm.totalActive.collectAsState()
     val totalActiveCents = (totalActiveState as? UiState.Loaded<Long>)?.data
+    val headerSummary by vm.debtHeaderSummary.collectAsState()
     val debtPlanConfig by vm.debtPlanConfig.collectAsState()
     val paymentPlanState by vm.paymentPlan.collectAsState()
     val paymentPlan = (paymentPlanState as? UiState.Loaded<DebtPaymentPlan>)?.data
@@ -429,30 +465,37 @@ fun DebtsScreen(
                 ) {
                     if (state is DebtsUiState.Loaded || state is DebtsUiState.EmptyFiltered) {
                         item {
-                            val hasOutstandingDebt = (totalActiveCents ?: 0L) > 0L
-                            val containerColor = if (hasOutstandingDebt) {
-                                MaterialTheme.colorScheme.errorContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            }
-                            val contentColor = if (hasOutstandingDebt) {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
                             Card(
-                                colors = CardDefaults.cardColors(containerColor = containerColor),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                ),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(20.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.padding(20.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .background(
+                                                    MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                                                    CircleShape
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.AccountBalance,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
                                         Text(
                                             stringResource(R.string.debts_total_label),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = contentColor
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         InfoTooltip(
                                             text = stringResource(R.string.tooltip_total_debt),
@@ -462,9 +505,34 @@ fun DebtsScreen(
                                     totalActiveCents?.let { cents ->
                                         Text(
                                             if (amountsVisible) money(cents, currency) else stringResource(R.string.dashboard_amount_hidden),
-                                            style = MaterialTheme.typography.headlineMedium.withTabularFigures(),
+                                            style = MaterialTheme.typography.headlineLarge.withTabularFigures(),
                                             fontWeight = FontWeight.Bold,
-                                            color = contentColor
+                                            color = if (cents == 0L) ExtendedTheme.success else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        if (headerSummary.minimumTotalCents > 0L) {
+                                            stringResource(
+                                                R.string.debts_header_summary,
+                                                headerSummary.activeCount,
+                                                if (amountsVisible) money(headerSummary.minimumTotalCents, currency)
+                                                else stringResource(R.string.dashboard_amount_hidden)
+                                            )
+                                        } else {
+                                            stringResource(R.string.debts_header_summary_no_min, headerSummary.activeCount)
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    headerSummary.nextDueEpochDay?.let { epochDay ->
+                                        Text(
+                                            stringResource(
+                                                R.string.debts_header_next_due,
+                                                formatDate(LocalDate.ofEpochDay(epochDay))
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }

@@ -178,6 +178,9 @@
     <string name="debts_clear_filters">Clear filters</string>
     <string name="debts_new">New debt</string>
     <string name="debts_total_label">Total debt</string>
+    <string name="debts_header_summary">%1$d active debts · Minimums: %2$s/month</string>
+    <string name="debts_header_summary_no_min">%1$d active debts</string>
+    <string name="debts_header_next_due">Next due: %1$s</string>
     <string name="debts_payment_plan_title">Repayment plan</string>
     <string name="debts_payment_plan_snowball">Snowball</string>
     <string name="debts_payment_plan_avalanche">Avalanche</string>
