@@ -16,8 +16,8 @@ import com.sierracode.norte.R
 import com.sierracode.norte.ui.AppHapticEvent
 import com.sierracode.norte.ui.rememberAppHaptics
 import com.sierracode.norte.data.local.entity.Document
-import com.sierracode.norte.data.local.entity.DocumentStatus
-import com.sierracode.norte.data.local.entity.computedStatus
+import com.sierracode.norte.util.formatDate
+import java.time.LocalDate
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
@@ -67,12 +67,13 @@ fun DocumentCard(
                 stringResource(R.string.documents_card_category_owner, doc.category, doc.ownerName),
                 style = MaterialTheme.typography.bodySmall
             )
-            val statusText = when (doc.computedStatus()) {
-                DocumentStatus.VIGENTE -> "VIGENTE"
-                DocumentStatus.POR_VENCER -> "POR VENCER"
-                DocumentStatus.VENCIDO -> "VENCIDO"
+            DocumentStatusBadge(doc.expiryDateEpochDay?.let { LocalDate.ofEpochDay(it) })
+            doc.expiryDateEpochDay?.let { expiryDate ->
+                Text(
+                    stringResource(R.string.documents_card_expires, formatDate(LocalDate.ofEpochDay(expiryDate))),
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
-            Text(statusText, style = MaterialTheme.typography.labelSmall)
         }
     }
 }

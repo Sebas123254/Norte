@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -37,17 +35,18 @@ import com.sierracode.norte.data.local.entity.Expense
 import com.sierracode.norte.data.local.entity.ExpenseCategory
 import com.sierracode.norte.data.local.entity.TransactionType
 import com.sierracode.norte.ui.UiState
+import com.sierracode.norte.ui.components.EmptyState
 import com.sierracode.norte.ui.components.FilterPanelToggle
 import com.sierracode.norte.ui.components.SelectionTopBar
 import com.sierracode.norte.ui.components.rememberSelectionState
 import com.sierracode.norte.ui.components.UiStateErrorContent
 import com.sierracode.norte.ui.components.UiStateLoadingCards
 import com.sierracode.norte.ui.theme.ExtendedTheme
+import com.sierracode.norte.util.formatDate
 import com.sierracode.norte.util.withTabularFigures
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ExpensesScreen(
     nav: NavController,
@@ -61,18 +60,16 @@ fun ExpensesScreen(
     val totalsState by vm.totals.collectAsState()
     val totals = (totalsState as? UiState.Loaded)?.data
     val baseCurrency by vm.baseCurrency.collectAsState()
-    val isRefreshing by vm.isRefreshing.collectAsState()
+    val amountsVisible by vm.amountsVisible.collectAsState()
     val pendingUndo by vm.pendingUndo.collectAsState()
     val selection = rememberSelectionState()
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     val activeFilterCount = listOf(
         monthFilter !is MonthFilter.All,
-        categoryFilter != null,
-        query.isNotBlank()
+        categoryFilter != null
     ).count { it }
 
     val snackbarHost = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
     val undoMessage = if (pendingUndo.size == 1) {
         stringResource(R.string.expense_deleted_snackbar)
     } else {
@@ -122,15 +119,6 @@ fun ExpensesScreen(
                         IconButton(onClick = { nav.navigate(com.sierracode.norte.ui.Route.Statistics.route) }) {
                             Icon(Icons.Filled.BarChart, contentDescription = stringResource(R.string.expense_ui_statistics))
                         }
-                        totals?.let { value ->
-                            Text(
-                                text = formatMoney(value.balance, baseCurrency),
-                                style = MaterialTheme.typography.titleSmall.withTabularFigures(),
-                                color = if (value.balance >= 0) ExtendedTheme.success else MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(end = 16.dp)
-                            )
-                        }
                     }
                 )
             }
@@ -145,15 +133,30 @@ fun ExpensesScreen(
             }
         }
     ) { padding ->
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = vm::refresh,
-            modifier = Modifier.fillMaxSize().padding(padding)
-        ) {
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
         Column(
             Modifier
                 .fillMaxSize()
         ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = vm::setQuery,
+                placeholder = { Text(stringResource(R.string.expense_ui_search_hint)) },
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { vm.setQuery("") }) {
+                            Icon(Icons.Filled.Close, null)
+                        }
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+
             FilterPanelToggle(
                 expanded = filtersExpanded,
                 activeFilterCount = activeFilterCount,
@@ -161,25 +164,6 @@ fun ExpensesScreen(
             )
 
             if (filtersExpanded) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = vm::setQuery,
-                    placeholder = { Text(stringResource(R.string.expense_ui_search_hint)) },
-                    leadingIcon = { Icon(Icons.Filled.Search, null) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { vm.setQuery("") }) {
-                                Icon(Icons.Filled.Close, null)
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-
                 Row(
                     Modifier
                         .horizontalScroll(rememberScrollState())
@@ -217,53 +201,75 @@ fun ExpensesScreen(
                 }
             }
 
-            Crossfade(targetState = itemsState, animationSpec = tween(120), label = "expenses-state") { state ->
+            Crossfade(
+                targetState = itemsState,
+                animationSpec = tween(120),
+                label = "expenses-state",
+                modifier = Modifier.weight(1f)
+            ) { state ->
             when (state) {
                 UiState.Loading -> UiStateLoadingCards()
                 is UiState.Error -> UiStateErrorContent(state.message, vm::retry)
-                UiState.Empty -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            if (activeFilterCount > 0) stringResource(R.string.expense_ui_no_filter_matches)
-                            else stringResource(R.string.expense_ui_empty),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Button(onClick = {
-                            if (activeFilterCount > 0) vm.clearFilters()
-                            else nav.navigate("expenses/add")
-                        }) {
-                            Text(stringResource(if (activeFilterCount > 0) R.string.expense_ui_clear_filters else R.string.expense_ui_add_transaction))
-                        }
+                UiState.Empty -> EmptyState(
+                    icon = Icons.Filled.Payments,
+                    title = stringResource(
+                        if (activeFilterCount > 0) R.string.expense_ui_no_filter_matches
+                        else R.string.expense_ui_empty
+                    ),
+                    body = "",
+                    actionLabel = stringResource(
+                        if (activeFilterCount > 0) R.string.expense_ui_clear_filters
+                        else R.string.expense_ui_add_transaction
+                    ),
+                    onAction = {
+                        if (activeFilterCount > 0) vm.clearFilters()
+                        else nav.navigate("expenses/add")
                     }
-                }
+                )
                 is UiState.Loaded -> {
-                    totals?.let { TotalsCard(it, baseCurrency) }
+                    val groupedItems = items.groupBy { LocalDate.ofEpochDay(it.dateEpochDay) }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(items, key = { it.id }) { exp ->
-                            ExpenseRow(
-                                expense = exp,
-                                currency = baseCurrency,
-                                onClick = {
-                                    if (selection.isActive) selection.toggle(exp.id)
-                                    else nav.navigate("expenses/edit/${exp.id}")
-                                },
-                                selected = selection.isSelected(exp.id),
-                                onLongClick = {
-                                    if (!selection.isSelected(exp.id)) selection.toggle(exp.id)
-                                },
-                                onDelete = { vm.deleteWithUndo(exp) }
-                            )
+                        item(key = "totals") {
+                            totals?.let { TotalsCard(it, baseCurrency, amountsVisible) }
+                        }
+                        groupedItems.forEach { (date, expensesForDate) ->
+                            stickyHeader(key = "date-${date.toEpochDay()}") {
+                                Surface(color = MaterialTheme.colorScheme.background) {
+                                    Text(
+                                        text = when (date) {
+                                            LocalDate.now() -> stringResource(R.string.expense_date_today)
+                                            LocalDate.now().minusDays(1) -> stringResource(R.string.expense_date_yesterday)
+                                            else -> formatDate(date)
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                                    )
+                                }
+                            }
+                            items(expensesForDate, key = { it.id }) { exp ->
+                                ExpenseRow(
+                                    expense = exp,
+                                    currency = baseCurrency,
+                                    amountsVisible = amountsVisible,
+                                    onClick = {
+                                        if (selection.isActive) selection.toggle(exp.id)
+                                        else nav.navigate("expenses/edit/${exp.id}")
+                                    },
+                                    selected = selection.isSelected(exp.id),
+                                    onLongClick = {
+                                        if (!selection.isSelected(exp.id)) selection.toggle(exp.id)
+                                    },
+                                    onDelete = { vm.deleteWithUndo(exp) }
+                                )
+                            }
                         }
                     }
-                    }
+                }
                 }
                 }
             }
@@ -282,7 +288,7 @@ private fun FilterChip(
 }
 
 @Composable
-private fun TotalsCard(totals: FilterTotals, currency: String) {
+private fun TotalsCard(totals: FilterTotals, currency: String, amountsVisible: Boolean) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -297,7 +303,7 @@ private fun TotalsCard(totals: FilterTotals, currency: String) {
                 ) {
                     Text(stringResource(R.string.expense_ui_expenses), style = MaterialTheme.typography.labelSmall)
                     Text(
-                        formatMoney(totals.expenses, currency),
+                        if (amountsVisible) formatMoney(totals.expenses, currency) else stringResource(R.string.dashboard_amount_hidden),
                         style = MaterialTheme.typography.titleMedium.withTabularFigures(),
                         color = MaterialTheme.colorScheme.error
                     )
@@ -307,7 +313,7 @@ private fun TotalsCard(totals: FilterTotals, currency: String) {
                 ) {
                     Text(stringResource(R.string.expense_ui_income), style = MaterialTheme.typography.labelSmall)
                     Text(
-                        formatMoney(totals.incomes, currency),
+                        if (amountsVisible) formatMoney(totals.incomes, currency) else stringResource(R.string.dashboard_amount_hidden),
                         style = MaterialTheme.typography.titleMedium.withTabularFigures(),
                         color = ExtendedTheme.success
                     )
@@ -318,7 +324,7 @@ private fun TotalsCard(totals: FilterTotals, currency: String) {
                 ) {
                     Text(stringResource(R.string.expense_ui_balance), style = MaterialTheme.typography.labelSmall)
                     Text(
-                        formatMoney(totals.balance, currency),
+                        if (amountsVisible) formatMoney(totals.balance, currency) else stringResource(R.string.dashboard_amount_hidden),
                         style = MaterialTheme.typography.titleMedium.withTabularFigures(),
                         fontWeight = FontWeight.Bold,
                         color = if (totals.balance >= 0) ExtendedTheme.success else MaterialTheme.colorScheme.error
@@ -334,6 +340,7 @@ private fun TotalsCard(totals: FilterTotals, currency: String) {
 private fun ExpenseRow(
     expense: Expense,
     currency: String,
+    amountsVisible: Boolean,
     onClick: () -> Unit,
     selected: Boolean,
     onLongClick: () -> Unit,
@@ -386,7 +393,7 @@ private fun ExpenseRow(
                     stringResource(
                         R.string.expenses_card_category_date_format,
                         expense.categoryLabel(),
-                        LocalDate.ofEpochDay(expense.dateEpochDay)
+                        formatDate(LocalDate.ofEpochDay(expense.dateEpochDay))
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -395,7 +402,8 @@ private fun ExpenseRow(
                 )
             }
             Text(
-                (if (isIncome) "+" else "-") + formatMoney(expense.amountCents, currency),
+                if (amountsVisible) (if (isIncome) "+" else "-") + formatMoney(expense.amountCents, currency)
+                else stringResource(R.string.dashboard_amount_hidden),
                 style = MaterialTheme.typography.titleSmall.withTabularFigures(),
                 fontWeight = FontWeight.SemiBold,
                 color = if (isIncome) ExtendedTheme.success else MaterialTheme.colorScheme.error

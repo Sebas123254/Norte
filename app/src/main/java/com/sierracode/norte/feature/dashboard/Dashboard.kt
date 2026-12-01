@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -29,6 +31,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -41,6 +45,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Remove
@@ -51,9 +57,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -73,11 +79,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,6 +99,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -121,13 +127,17 @@ import com.sierracode.norte.data.settings.SalaryFrequency
 import com.sierracode.norte.data.settings.SalarySource
 import com.sierracode.norte.data.settings.SettingsStore
 import com.sierracode.norte.data.settings.monthlyEquivalentCents
+import com.sierracode.norte.feature.expenses.color
+import com.sierracode.norte.feature.expenses.icon
 import com.sierracode.norte.feature.expenses.label
 import com.sierracode.norte.ui.Route
 import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.asUiState
+import com.sierracode.norte.ui.components.DocumentStatusBadge
 import com.sierracode.norte.ui.components.InfoTooltip
 import com.sierracode.norte.ui.components.UiStateErrorContent
 import com.sierracode.norte.ui.theme.ExtendedTheme
+import com.sierracode.norte.util.formatDate
 import com.sierracode.norte.util.money
 import com.sierracode.norte.util.withTabularFigures
 import com.sierracode.norte.util.parseMoneyToCents
@@ -145,12 +155,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.collect
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import java.time.YearMonth
+import java.time.format.TextStyle
+import java.util.Locale
 import java.math.BigDecimal
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
@@ -182,6 +195,14 @@ class DashboardViewModel @Inject constructor(
     val salarySources: StateFlow<List<SalarySource>> = settingsStore.settings
         .map { it.salarySources }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val amountsVisible: StateFlow<Boolean> = settingsStore.settings
+        .map { it.amountsVisible }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun setAmountsVisible(visible: Boolean) = viewModelScope.launch {
+        settingsStore.setAmountsVisible(visible)
+    }
 
     private val refreshVersion = MutableStateFlow(0)
     private val refreshingSections = MutableStateFlow<Set<String>>(emptySet())
@@ -327,13 +348,13 @@ fun DashboardScreen(
     vm: DashboardViewModel = hiltViewModel()
 ) {
     val currency by vm.baseCurrency.collectAsStateWithLifecycle()
-    val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
     val monthlyState by vm.monthlySummary.collectAsStateWithLifecycle()
     val salarySources by vm.salarySources.collectAsStateWithLifecycle()
     val documentsState by vm.expiringDocs.collectAsStateWithLifecycle()
     val goalState by vm.nearestGoal.collectAsStateWithLifecycle()
     val debtState by vm.debtSummary.collectAsStateWithLifecycle()
-    var amountsVisible by rememberSaveable { mutableStateOf(true) }
+    val amountsVisible by vm.amountsVisible.collectAsStateWithLifecycle()
+    var showSalarySection by rememberSaveable { mutableStateOf(false) }
     var showQuickActionsSheet by rememberSaveable { mutableStateOf(false) }
     var showQuickExpenseSheet by rememberSaveable { mutableStateOf(false) }
     var showSalarySourceDialog by rememberSaveable { mutableStateOf(false) }
@@ -347,7 +368,16 @@ fun DashboardScreen(
     val quickExpenseSavedMessage = stringResource(R.string.dashboard_quick_expense_saved)
     val quickExpenseErrorMessage = stringResource(R.string.dashboard_quick_expense_save_error)
     val scrollState = rememberScrollState()
-    val showFab by remember { derivedStateOf { scrollState.value == 0 } }
+    var showFab by remember { mutableStateOf(true) }
+
+    LaunchedEffect(scrollState) {
+        var previousScroll = scrollState.value
+        snapshotFlow { scrollState.value }.collect { currentScroll ->
+            if (currentScroll > previousScroll) showFab = false
+            else if (currentScroll < previousScroll) showFab = true
+            previousScroll = currentScroll
+        }
+    }
 
     LaunchedEffect(vm.quickExpenseSavedEvent) {
         if (vm.quickExpenseSavedEvent) {
@@ -400,11 +430,7 @@ fun DashboardScreen(
         },
         floatingActionButtonPosition = FabPosition.End
     ) { padding ->
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = vm::refresh,
-            modifier = Modifier.fillMaxSize().padding(padding)
-        ) {
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -412,8 +438,10 @@ fun DashboardScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            val monthName = YearMonth.now().month.getDisplayName(TextStyle.FULL, Locale.getDefault())
+                .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
             Text(
-                text = stringResource(R.string.dashboard_summary_month),
+                text = stringResource(R.string.dashboard_summary_month, monthName),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -431,7 +459,7 @@ fun DashboardScreen(
                     spent = state.data.spent,
                     currency = currency,
                     amountsVisible = amountsVisible,
-                    onToggleAmounts = { amountsVisible = !amountsVisible },
+                    onToggleAmounts = { vm.setAmountsVisible(!amountsVisible) },
                     onClick = { nav.navigate(Route.Expenses.route) }
                 )
             }
@@ -484,32 +512,6 @@ fun DashboardScreen(
                 }
                 UiState.Empty, is UiState.Error -> Unit
             }
-            }
-
-            SalaryIncomeCard(
-                sources = salarySources,
-                currency = currency,
-                amountsVisible = amountsVisible,
-                onAdd = {
-                    editingSalarySourceId = null
-                    showSalarySourceDialog = true
-                },
-                onEdit = { source ->
-                    editingSalarySourceId = source.id
-                    showSalarySourceDialog = true
-                },
-                onDelete = { source -> deletingSalarySourceId = source.id }
-            )
-
-            Button(
-                onClick = { nav.navigate(Route.Expenses.route) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-            ) {
-                Icon(Icons.Filled.Payments, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.dashboard_view_movements))
             }
 
             StatisticsShortcutCard(
@@ -579,6 +581,36 @@ fun DashboardScreen(
                     onCreateClick = { nav.navigate("debts/add") }
                 )
             }
+            }
+            val salarySectionState = stringResource(
+                if (showSalarySection) R.string.dashboard_salary_section_expanded
+                else R.string.dashboard_salary_section_collapsed
+            )
+            OutlinedButton(
+                onClick = { showSalarySection = !showSalarySection },
+                modifier = Modifier.fillMaxWidth().semantics { stateDescription = salarySectionState }
+            ) {
+                Text(stringResource(R.string.dashboard_salary_sources_title), modifier = Modifier.weight(1f))
+                Icon(
+                    imageVector = if (showSalarySection) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null
+                )
+            }
+            if (showSalarySection) {
+                SalaryIncomeCard(
+                    sources = salarySources,
+                    currency = currency,
+                    amountsVisible = amountsVisible,
+                    onAdd = {
+                        editingSalarySourceId = null
+                        showSalarySourceDialog = true
+                    },
+                    onEdit = { source ->
+                        editingSalarySourceId = source.id
+                        showSalarySourceDialog = true
+                    },
+                    onDelete = { source -> deletingSalarySourceId = source.id }
+                )
             }
             Spacer(modifier = Modifier.navigationBarsPadding().height(56.dp))
         }
@@ -925,9 +957,7 @@ private fun BalanceCard(
 
     Card(
         onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {},
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
@@ -938,12 +968,12 @@ private fun BalanceCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics(mergeDescendants = true) {},
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {}
+                ) {
                     Text(
                         text = stringResource(R.string.dashboard_card_balance),
                         style = MaterialTheme.typography.labelLarge,
@@ -958,7 +988,7 @@ private fun BalanceCard(
                 }
                 IconButton(onClick = onToggleAmounts) {
                     Icon(
-                        imageVector = if (amountsVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        imageVector = if (amountsVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
                         contentDescription = stringResource(
                             if (amountsVisible) R.string.dashboard_hide_amounts else R.string.dashboard_show_amounts
                         ),
@@ -1003,7 +1033,8 @@ private fun BalanceCard(
                         )
                         InfoTooltip(
                             text = stringResource(R.string.tooltip_balance_ratio),
-                            rich = false
+                            rich = false,
+                            modifier = Modifier.size(48.dp)
                         )
                     }
                     LinearProgressIndicator(
@@ -1135,8 +1166,6 @@ private fun ExpiringDocumentsCard(
     onDocumentClick: (String) -> Unit,
     onCreateClick: () -> Unit
 ) {
-    val today = LocalDate.now()
-
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1203,17 +1232,7 @@ private fun ExpiringDocumentsCard(
                 }
             } else {
                 docs.forEach { doc ->
-                    val expiryEpoch = doc.expiryDateEpochDay
-                    val expiryDate = expiryEpoch?.let { LocalDate.ofEpochDay(it) }
-                    val daysRemaining = expiryDate?.let { ChronoUnit.DAYS.between(today, it) }
-
-                    val (badgeText, badgeBg, badgeColor) = when {
-                        daysRemaining == null -> Triple("Sin fecha", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
-                        daysRemaining < 0L -> Triple("Vencido", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-                        daysRemaining == 0L -> Triple("Vence hoy", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-                        daysRemaining <= 7L -> Triple(stringResource(R.string.dashboard_expires_in_days, daysRemaining), ExtendedTheme.warningContainer, ExtendedTheme.onWarningContainer)
-                        else -> Triple(stringResource(R.string.dashboard_expires_in_days, daysRemaining), ExtendedTheme.successContainer, ExtendedTheme.onSuccessContainer)
-                    }
+                    val expiryDate = doc.expiryDateEpochDay?.let { LocalDate.ofEpochDay(it) }
 
                     Row(
                         modifier = Modifier
@@ -1239,18 +1258,7 @@ private fun ExpiringDocumentsCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .background(badgeBg, MaterialTheme.shapes.small)
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = badgeText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = badgeColor
-                            )
-                        }
+                        DocumentStatusBadge(expiryDate)
                     }
                 }
             }
@@ -1375,8 +1383,9 @@ private fun NearestGoalCard(
                             color = if (daysLeft < 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         InfoTooltip(
-                            text = stringResource(R.string.tooltip_goal_target_date, targetDate.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.getDefault()))) +
-                                " " + stringResource(R.string.tooltip_goal_days_left)
+                            text = stringResource(R.string.tooltip_goal_target_date, formatDate(targetDate)) +
+                                " " + stringResource(R.string.tooltip_goal_days_left),
+                            modifier = Modifier.size(48.dp)
                         )
                     }
                 }
@@ -1437,7 +1446,8 @@ private fun TotalDebtCard(
                             text = buildString {
                                 append(stringResource(R.string.tooltip_debt_breakdown))
                                 if (creditors.isNotEmpty()) append(" ").append(creditors.joinToString())
-                            }
+                            },
+                            modifier = Modifier.size(48.dp)
                         )
                     }
                     Text(
@@ -1471,7 +1481,7 @@ private fun TotalDebtCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun QuickExpenseSheet(
     currency: String,
@@ -1482,11 +1492,13 @@ private fun QuickExpenseSheet(
 ) {
     var amountText by rememberSaveable { mutableStateOf("") }
     var categoryName by rememberSaveable { mutableStateOf(ExpenseCategory.COMIDA.name) }
-    var categoryMenuExpanded by rememberSaveable { mutableStateOf(false) }
     var amountError by rememberSaveable { mutableStateOf(false) }
+    val amountFocusRequester = remember { FocusRequester() }
     val haptics = rememberAppHaptics()
     val amountCents = remember(amountText) { parseMoneyToCents(amountText) }
     val selectedCategory = ExpenseCategory.entries.first { it.name == categoryName }
+
+    LaunchedEffect(Unit) { amountFocusRequester.requestFocus() }
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -1520,33 +1532,26 @@ private fun QuickExpenseSheet(
                     { Text("Ingresa un monto válido mayor a 0") }
                 } else null,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().focusRequester(amountFocusRequester)
             )
             Column {
                 Text(
                     text = stringResource(R.string.dashboard_quick_expense_category_label),
                     style = MaterialTheme.typography.labelLarge
                 )
-                Box {
-                    OutlinedButton(
-                        onClick = { categoryMenuExpanded = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(selectedCategory.label())
-                    }
-                    DropdownMenu(
-                        expanded = categoryMenuExpanded,
-                        onDismissRequest = { categoryMenuExpanded = false }
-                    ) {
-                        ExpenseCategory.entries.forEach { category ->
-                            DropdownMenuItem(
-                                text = { Text(category.label()) },
-                                onClick = {
-                                    categoryName = category.name
-                                    categoryMenuExpanded = false
-                                }
-                            )
-                        }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ExpenseCategory.entries.forEach { category ->
+                        FilterChip(
+                            selected = selectedCategory == category,
+                            onClick = { categoryName = category.name },
+                            label = { Text(category.label()) },
+                            leadingIcon = {
+                                Icon(category.icon(), contentDescription = null, tint = category.color())
+                            }
+                        )
                     }
                 }
             }

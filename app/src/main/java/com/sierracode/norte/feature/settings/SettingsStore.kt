@@ -62,7 +62,8 @@ data class AppSettings(
     val paymentStrategy: PaymentStrategy? = null,
     val salarySources: List<SalarySource> = emptyList(),
     val monthlyDebtBudgetCents: Long = 0L,
-    val appLockEnabled: Boolean = false
+    val appLockEnabled: Boolean = false,
+    val amountsVisible: Boolean = true
 )
 
 internal fun encodeSalarySources(sources: List<SalarySource>): String = sources.joinToString("\n") { source ->
@@ -102,6 +103,7 @@ class SettingsStore @Inject constructor(
         val REMINDER_DAYS = intPreferencesKey("reminder_days")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val APP_LOCK = booleanPreferencesKey("app_lock")
+        val AMOUNTS_VISIBLE = booleanPreferencesKey("amounts_visible")
         val DEBT_STRATEGY = stringPreferencesKey("debt_strategy")
         val PAYMENT_STRATEGY = stringPreferencesKey("payment_strategy")
         val SALARY_SOURCES = stringPreferencesKey("salary_sources")
@@ -137,7 +139,8 @@ class SettingsStore @Inject constructor(
                 )
             },
             monthlyDebtBudgetCents = (p[Keys.MONTHLY_DEBT_BUDGET_CENTS] ?: 0L).coerceAtLeast(0L),
-            appLockEnabled = p[Keys.APP_LOCK] ?: false
+            appLockEnabled = p[Keys.APP_LOCK] ?: false,
+            amountsVisible = p[Keys.AMOUNTS_VISIBLE] ?: true
         )
     }
 
@@ -190,6 +193,10 @@ class SettingsStore @Inject constructor(
 
     suspend fun setAppLockEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.APP_LOCK] = enabled }
+    }
+
+    suspend fun setAmountsVisible(visible: Boolean) {
+        context.dataStore.edit { it[Keys.AMOUNTS_VISIBLE] = visible }
     }
 
     companion object {

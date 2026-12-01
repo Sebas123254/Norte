@@ -45,7 +45,7 @@ import com.sierracode.norte.data.local.entity.ExpenseCategory
 import com.sierracode.norte.feature.expenses.color
 import com.sierracode.norte.feature.expenses.icon
 import com.sierracode.norte.feature.expenses.label
-import com.sierracode.norte.ui.components.FilterPanelToggle
+import com.sierracode.norte.ui.components.EmptyState
 import com.sierracode.norte.ui.theme.ExtendedTheme
 import com.sierracode.norte.util.money
 import com.sierracode.norte.util.withTabularFigures
@@ -73,8 +73,6 @@ fun StatisticsScreen(
     vm: StatisticsViewModel = hiltViewModel()
 ) {
     val uiState by vm.uiState.collectAsStateWithLifecycle()
-    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -98,53 +96,41 @@ fun StatisticsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // --- Selector de período ---
-            FilterPanelToggle(
-                expanded = filtersExpanded,
-                activeFilterCount = if (uiState.period == StatisticsPeriod.ALL) 0 else 1,
-                onToggle = { filtersExpanded = !filtersExpanded }
+            PeriodSelectorRow(
+                currentPeriod = uiState.period,
+                onPeriodSelected = vm::setPeriod
             )
-            if (filtersExpanded) {
-                PeriodSelectorRow(
-                    currentPeriod = uiState.period,
-                    onPeriodSelected = { selectedPeriod ->
-                        vm.setPeriod(
-                            if (uiState.period == selectedPeriod && selectedPeriod != StatisticsPeriod.ALL) {
-                                StatisticsPeriod.ALL
-                            } else {
-                                selectedPeriod
-                            }
-                        )
-                    }
+
+            if (!uiState.hasAnyData) {
+                EmptyState(
+                    icon = Icons.Filled.BarChart,
+                    title = stringResource(R.string.stats_empty_all),
+                    body = ""
                 )
-            }
+            } else {
+                PeriodSummaryCard(
+                    totalSpentCents = uiState.totalPeriodSpentCents,
+                    currency = uiState.baseCurrency,
+                    period = uiState.period
+                )
 
-            // --- Tarjeta de Total del Período ---
-            PeriodSummaryCard(
-                totalSpentCents = uiState.totalPeriodSpentCents,
-                currency = uiState.baseCurrency,
-                period = uiState.period
-            )
+                if (uiState.monthComparison != null) {
+                    MonthComparisonCard(
+                        comparison = uiState.monthComparison!!,
+                        currency = uiState.baseCurrency
+                    )
+                }
 
-            // --- Comparación contra el mes anterior (Oculta si no hay datos del mes anterior) ---
-            if (uiState.monthComparison != null) {
-                MonthComparisonCard(
-                    comparison = uiState.monthComparison!!,
+                MonthlyExpensesBarChartCard(
+                    monthlyExpenses = uiState.monthlyExpenses,
+                    currency = uiState.baseCurrency
+                )
+
+                CategoryDistributionCard(
+                    distribution = uiState.categoryDistribution,
                     currency = uiState.baseCurrency
                 )
             }
-
-            // --- Gráfica de barras de gasto mensual ---
-            MonthlyExpensesBarChartCard(
-                monthlyExpenses = uiState.monthlyExpenses,
-                currency = uiState.baseCurrency
-            )
-
-            // --- Distribución por categoría con porcentajes ---
-            CategoryDistributionCard(
-                distribution = uiState.categoryDistribution,
-                currency = uiState.baseCurrency
-            )
         }
     }
 }
@@ -162,17 +148,17 @@ private fun PeriodSelectorRow(
     ) {
         FilterChip(
             selected = currentPeriod == StatisticsPeriod.SIX_MONTHS,
-            onClick = { onPeriodSelected(StatisticsPeriod.SIX_MONTHS) },
+            onClick = { if (currentPeriod != StatisticsPeriod.SIX_MONTHS) onPeriodSelected(StatisticsPeriod.SIX_MONTHS) },
             label = { Text(stringResource(R.string.stats_period_6_months)) }
         )
         FilterChip(
             selected = currentPeriod == StatisticsPeriod.TWELVE_MONTHS,
-            onClick = { onPeriodSelected(StatisticsPeriod.TWELVE_MONTHS) },
+            onClick = { if (currentPeriod != StatisticsPeriod.TWELVE_MONTHS) onPeriodSelected(StatisticsPeriod.TWELVE_MONTHS) },
             label = { Text(stringResource(R.string.stats_period_12_months)) }
         )
         FilterChip(
             selected = currentPeriod == StatisticsPeriod.ALL,
-            onClick = { onPeriodSelected(StatisticsPeriod.ALL) },
+            onClick = { if (currentPeriod != StatisticsPeriod.ALL) onPeriodSelected(StatisticsPeriod.ALL) },
             label = { Text(stringResource(R.string.stats_period_all)) }
         )
     }

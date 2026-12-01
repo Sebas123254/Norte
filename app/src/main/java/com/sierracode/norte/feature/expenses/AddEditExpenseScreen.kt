@@ -3,6 +3,8 @@ package com.sierracode.norte.feature.expenses
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +35,9 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,9 +52,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.heading
@@ -67,13 +75,12 @@ import com.sierracode.norte.ui.rememberAppHaptics
 import com.sierracode.norte.data.local.entity.ExpenseCategory
 import com.sierracode.norte.data.local.entity.PaymentMethod
 import com.sierracode.norte.data.local.entity.TransactionType
+import com.sierracode.norte.util.formatDate
 import com.sierracode.norte.util.money
 import com.sierracode.norte.util.sanitizeDecimalInput
 import com.sierracode.norte.util.withTabularFigures
 import java.time.Instant
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 @Composable
 fun ExpenseFormError.message(): String = when (this) {
@@ -85,7 +92,7 @@ fun ExpenseFormError.message(): String = when (this) {
     ExpenseFormError.CATEGORY_NAME_REQUIRED -> stringResource(R.string.expense_error_category_required)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddEditExpenseScreen(
     nav: NavController,
@@ -93,12 +100,14 @@ fun AddEditExpenseScreen(
 ) {
     val currency by vm.baseCurrency.collectAsStateWithLifecycle()
     val haptics = rememberAppHaptics()
-    var categoryMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    val amountFocusRequester = remember { FocusRequester() }
     var paymentMenuExpanded by rememberSaveable { mutableStateOf(false) }
     var datePickerVisible by rememberSaveable { mutableStateOf(false) }
     val amountHasError = vm.error == ExpenseFormError.AMOUNT_REQUIRED ||
         vm.error == ExpenseFormError.AMOUNT_TOO_LARGE
     val categoryHasError = vm.error == ExpenseFormError.CATEGORY_NAME_REQUIRED
+
+    LaunchedEffect(Unit) { amountFocusRequester.requestFocus() }
 
     LaunchedEffect(vm.savedEvent) {
         if (vm.savedEvent) {
@@ -148,11 +157,12 @@ fun AddEditExpenseScreen(
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.semantics { heading() }
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TransactionType.entries.forEach { type ->
-                        FilterChip(
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    TransactionType.entries.forEachIndexed { index, type ->
+                        SegmentedButton(
                             selected = vm.type == type,
                             onClick = { vm.onTypeChange(type) },
+                            shape = SegmentedButtonDefaults.itemShape(index, TransactionType.entries.size),
                             label = { Text(type.label()) }
                         )
                     }
@@ -195,7 +205,7 @@ fun AddEditExpenseScreen(
                         },
                         singleLine = true,
                         isError = amountHasError,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().focusRequester(amountFocusRequester)
                     )
                 }
             }
@@ -206,37 +216,23 @@ fun AddEditExpenseScreen(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() }
                 )
-                Box {
-                    OutlinedButton(
-                        onClick = { categoryMenuExpanded = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(Icons.Filled.Category, contentDescription = null)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(stringResource(R.string.expense_form_category), style = MaterialTheme.typography.labelSmall)
-                                Text(vm.category.label(), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(R.string.expense_form_category),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ExpenseCategory.entries.forEach { category ->
+                        FilterChip(
+                            selected = vm.category == category,
+                            onClick = { vm.onCategoryChange(category) },
+                            label = { Text(category.label()) },
+                            leadingIcon = {
+                                Icon(category.icon(), contentDescription = null, tint = category.color())
                             }
-                            Icon(Icons.Filled.ExpandMore, contentDescription = null)
-                        }
-                    }
-                    DropdownMenu(
-                        expanded = categoryMenuExpanded,
-                        onDismissRequest = { categoryMenuExpanded = false }
-                    ) {
-                        ExpenseCategory.entries.forEach { category ->
-                            DropdownMenuItem(
-                                text = { Text(category.label()) },
-                                onClick = {
-                                    vm.onCategoryChange(category)
-                                    categoryMenuExpanded = false
-                                }
-                            )
-                        }
+                        )
                     }
                 }
 
@@ -271,7 +267,7 @@ fun AddEditExpenseScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.expense_form_date), style = MaterialTheme.typography.labelSmall)
                             Text(
-                                vm.date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.getDefault())),
+                                formatDate(vm.date),
                                 style = MaterialTheme.typography.bodyLarge
                             )
                         }

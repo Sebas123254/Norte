@@ -1,6 +1,9 @@
 package com.sierracode.norte.util
 
 import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Currency
 import java.util.Locale
 import androidx.compose.ui.text.TextStyle
@@ -35,6 +38,8 @@ fun money(cents: Long, currencyCode: String = "MXN"): String {
         "$validCode %.2f".format(Locale.US, amount)
     }
 }
+
+fun formatDate(date: LocalDate): String = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
 
 fun TextStyle.withTabularFigures(): TextStyle = copy(fontFeatureSettings = "tnum")
 

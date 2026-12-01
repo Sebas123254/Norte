@@ -30,12 +30,12 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.sierracode.norte.R
 import com.sierracode.norte.data.local.entity.Document
-import com.sierracode.norte.data.local.entity.DocumentStatus
-import com.sierracode.norte.data.local.entity.computedStatus
+import com.sierracode.norte.ui.components.DocumentStatusBadge
 import com.sierracode.norte.data.local.repository.DocumentRepository
 import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.components.UiStateErrorContent
 import com.sierracode.norte.ui.components.UiStateLoadingCards
+import com.sierracode.norte.util.formatDate
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -143,27 +143,42 @@ fun DocumentDetailScreen(
                     }
 
                     Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Text(document.name, style = MaterialTheme.typography.titleLarge)
-                            Text(stringResource(R.string.documents_detail_type, document.documentType.formLabel()), style = MaterialTheme.typography.bodyMedium)
-                            Text(stringResource(R.string.documents_detail_owner, document.ownerName), style = MaterialTheme.typography.bodyMedium)
-                            Text(stringResource(R.string.documents_detail_category, document.category), style = MaterialTheme.typography.bodyMedium)
-                            Text(stringResource(R.string.documents_detail_status, 
-                                when (document.computedStatus()) {
-                                    DocumentStatus.VIGENTE -> stringResource(R.string.document_status_current_singular)
-                                    DocumentStatus.POR_VENCER -> stringResource(R.string.document_status_expiring_singular)
-                                    DocumentStatus.VENCIDO -> stringResource(R.string.document_status_expired_singular)
-                                    else -> stringResource(R.string.document_status_unknown)
-                                }
-                            ), style = MaterialTheme.typography.bodyMedium)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    stringResource(R.string.documents_detail_status_label),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                DocumentStatusBadge(document.expiryDateEpochDay?.let(LocalDate::ofEpochDay))
+                            }
+                            DocumentDetailRow(
+                                stringResource(R.string.documents_detail_type_label),
+                                document.documentType.formLabel()
+                            )
+                            DocumentDetailRow(
+                                stringResource(R.string.documents_detail_owner_label),
+                                document.ownerName
+                            )
+                            DocumentDetailRow(
+                                stringResource(R.string.documents_detail_category_label),
+                                document.category
+                            )
                             document.issueDateEpochDay?.let {
-                                Text(stringResource(R.string.documents_detail_issue_date, LocalDate.ofEpochDay(it).toString()), style = MaterialTheme.typography.bodySmall)
+                                DocumentDetailRow(
+                                    stringResource(R.string.documents_detail_issue_date_label),
+                                    formatDate(LocalDate.ofEpochDay(it))
+                                )
                             }
                             document.expiryDateEpochDay?.let {
-                                Text(stringResource(R.string.documents_detail_expiry_date, LocalDate.ofEpochDay(it).toString()), style = MaterialTheme.typography.bodySmall)
+                                DocumentDetailRow(
+                                    stringResource(R.string.documents_detail_expiry_date_label),
+                                    formatDate(LocalDate.ofEpochDay(it))
+                                )
                             }
                             document.notes?.let {
-                                Text(stringResource(R.string.documents_detail_notes, it), style = MaterialTheme.typography.bodySmall)
+                                DocumentDetailRow(stringResource(R.string.documents_detail_notes_label), it)
                             }
                         }
                     }
@@ -176,7 +191,7 @@ fun DocumentDetailScreen(
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text(stringResource(R.string.action_delete)) },
-            text = { Text(stringResource(R.string.document_detail_delete_confirmation)) },
+            text = { Text(stringResource(R.string.document_detail_delete_confirmation, currentDoc.name)) },
             confirmButton = {
                 TextButton(onClick = {
                     vm.delete(currentDoc) {
@@ -193,6 +208,14 @@ fun DocumentDetailScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun DocumentDetailRow(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyLarge)
     }
 }
 

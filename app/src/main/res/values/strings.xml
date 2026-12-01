@@ -19,7 +19,7 @@
 
     <!-- Dashboard -->
     <string name="dashboard_title">Norte</string>
-    <string name="dashboard_summary_month">Resumen del mes</string>
+    <string name="dashboard_summary_month">Resumen del mes · %1$s</string>
     <string name="dashboard_view_movements">Ver movimientos</string>
     <string name="dashboard_amount_hidden">••••••</string>
     <string name="dashboard_hide_amounts">Ocultar importes</string>
@@ -73,6 +73,13 @@
     <string name="documents_detail_title">Detalle del Documento</string>
     <string name="documents_detail_loading">Cargando documento…</string>
     <string name="documents_detail_owner">Propietario: %1$s</string>
+    <string name="documents_detail_type_label">Tipo</string>
+    <string name="documents_detail_owner_label">Propietario</string>
+    <string name="documents_detail_category_label">Categoría</string>
+    <string name="documents_detail_status_label">Estado</string>
+    <string name="documents_detail_issue_date_label">Emisión</string>
+    <string name="documents_detail_expiry_date_label">Vencimiento</string>
+    <string name="documents_detail_notes_label">Notas</string>
     <string name="documents_detail_category">Categoría: %1$s</string>
     <string name="documents_detail_type">Tipo: %1$s</string>
     <string name="documents_detail_status">Estado: %1$s</string>
@@ -151,6 +158,8 @@
     <string name="debts_strategy_plan_title">Plan de pago</string>
     <string name="debts_priority_format">Prioridad %1$d</string>
     <string name="debts_strategy_intro">Elige qué saldo atender primero y mantén al corriente los pagos mínimos de las demás.</string>
+    <string name="debts_strategy_expand">Mostrar opciones de estrategia</string>
+    <string name="debts_strategy_collapse">Ocultar opciones de estrategia</string>
     <string name="debts_strategy_snowball_description">Prioriza la deuda con el saldo más bajo. Al liquidarla, suma ese pago al mínimo de la siguiente.</string>
     <string name="debts_strategy_avalanche_description">Prioriza la deuda con la tasa de interés más alta. Al liquidarla, pasa ese pago a la siguiente tasa más alta; suele reducir los intereses totales.</string>
     <string name="debts_empty_no_debts_title">Sin deudas pendientes</string>
@@ -320,6 +329,8 @@
     <string name="amount_positive_required">Ingresa un monto válido mayor a 0</string>
     <string name="dashboard_salary_income_included">Incluye sueldos recurrentes estimados: %1$s</string>
     <string name="dashboard_salary_sources_title">Sueldos recurrentes</string>
+    <string name="dashboard_salary_section_expanded">Sección expandida</string>
+    <string name="dashboard_salary_section_collapsed">Sección contraída</string>
     <string name="dashboard_salary_sources_total">Total mensual estimado: %1$s</string>
     <string name="dashboard_salary_sources_empty">Agrega cada sueldo para incluirlo en tus ingresos mensuales estimados.</string>
     <string name="dashboard_salary_source_period">%1$s · %2$s</string>
@@ -376,6 +387,8 @@
     <string name="stats_category_count_format">%1$d\ncat.</string>
 
     <string name="expenses_card_category_date_format">%1$s · %2$s</string>
+    <string name="expense_date_today">Hoy</string>
+    <string name="expense_date_yesterday">Ayer</string>
     <string name="expense_error_amount_required">Ingresa un monto mayor a 0</string>
     <string name="expense_error_amount_too_large">El monto excede el máximo permitido (%1$s)</string>
     <string name="expense_error_category_required">Escribe el nombre de la categoría</string>
@@ -446,6 +459,8 @@
     <string name="goal_ui_withdraw_action">Retirar</string>
     <string name="goal_ui_mark_purchased_title">¿Marcar meta como comprada?</string>
     <string name="goal_ui_purchase_completed">¡Gasto registrado y meta completada!</string>
+    <string name="goal_default_deposit_note">Abono a meta</string>
+    <string name="goal_default_withdrawal_note">Retiro de meta</string>
     <string name="goal_ui_confirm_purchase">Confirmar compra</string>
     <string name="goal_ui_note_optional">Concepto o motivo (opcional)</string>
     <string name="goal_ui_invalid_amount">Ingresa un monto válido mayor a 0</string>
@@ -510,13 +525,14 @@
     <string name="document_form_attachment_section">Archivo y notas (opcional)</string>
     <string name="document_form_attach_file">Adjuntar foto o PDF</string>
     <string name="document_form_file_ready">Archivo listo para guardar</string>
+    <string name="document_form_remove_attachment">Quitar archivo adjunto</string>
     <string name="document_form_notes_label">Notas</string>
     <string name="document_form_notes_hint">Añade algún detalle útil</string>
     <string name="document_form_save">Guardar documento</string>
     <string name="document_form_select_date">Seleccionar fecha</string>
     <string name="document_form_accept">Aceptar</string>
     <string name="document_detail_not_found">No se encontró este documento.</string>
-    <string name="document_detail_delete_confirmation">¿Eliminar documento?</string>
+    <string name="document_detail_delete_confirmation">¿Eliminar %1$s?</string>
     <string name="document_detail_attachment">Adjunto:</string>
     <string name="document_detail_pdf_file">Documento PDF</string>
     <string name="document_detail_pdf_app_missing">No hay una app para abrir PDF</string>
@@ -526,6 +542,8 @@
     <string name="document_status_expiring_singular">Por vencer</string>
     <string name="document_status_expired_singular">Vencido</string>
     <string name="document_status_unknown">Desconocido</string>
+    <string name="document_status_no_expiry">Sin fecha</string>
+    <string name="document_status_due_today">Vence hoy</string>
     <string name="expense_form_edit_title">Editar movimiento</string>
     <string name="expense_form_new_title">Nuevo movimiento</string>
     <string name="expense_form_edit_subtitle">Actualiza tu movimiento</string>
@@ -561,7 +579,7 @@
     <string name="statistics_ui_no_period_expenses">Sin gastos registrados en el período.</string>
     <string name="scanner_ui_camera_permission_required">La cámara se necesita para escanear.</string>
     <string name="scanner_ui_grant_permission">Dar permiso</string>
-    <string name="scanner_ui_create_without_photo">Crear sin foto</string>
+    <string name="scanner_ui_create_without_photo">Continuar sin foto</string>
     <string name="scanner_ui_capture_error">Error: %1$s</string>
     <string name="scanner_ui_capture_photo">Capturar foto</string>
     <string name="goal_ui_already_purchased">Ya la compré</string>

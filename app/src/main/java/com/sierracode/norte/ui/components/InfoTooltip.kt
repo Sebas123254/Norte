@@ -42,7 +42,7 @@ fun InfoTooltip(
             Icon(
                 imageVector = Icons.Outlined.Info,
                 contentDescription = stringResource(R.string.cd_more_info),
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
         }
     }

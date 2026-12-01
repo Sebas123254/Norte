@@ -12,13 +12,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -37,6 +36,7 @@ import com.sierracode.norte.data.local.entity.computedStatus
 import com.sierracode.norte.data.local.repository.DocumentRepository
 import com.sierracode.norte.ui.components.ConfirmDeleteDialog
 import com.sierracode.norte.ui.components.DocumentCard
+import com.sierracode.norte.ui.components.EmptyState
 import com.sierracode.norte.ui.components.SelectionTopBar
 import com.sierracode.norte.ui.components.rememberSelectionState
 import com.sierracode.norte.ui.UiState
@@ -98,7 +98,6 @@ class DocumentsViewModel @Inject constructor(
 @Composable
 fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewModel()) {
     val documentsState by vm.documents.collectAsStateWithLifecycle()
-    val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
     val docs = (documentsState as? UiState.Loaded<List<Document>>)?.data.orEmpty()
     var searchText by rememberSaveable { mutableStateOf("") }
     var typeFilter by rememberSaveable { mutableStateOf<DocumentType?>(null) }
@@ -158,11 +157,7 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
             }
         }
     ) { p ->
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = vm::refresh,
-            modifier = Modifier.fillMaxSize().padding(p)
-        ) {
+        Box(modifier = Modifier.fillMaxSize().padding(p)) {
         Column(Modifier.fillMaxSize()) {
             FilterPanelToggle(
                 expanded = filtersExpanded,
@@ -235,29 +230,25 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
             when (state) {
                 UiState.Loading -> UiStateLoadingCards()
                 is UiState.Error -> UiStateErrorContent(state.message, vm::retry)
-                UiState.Empty -> Column(
-                    modifier = Modifier.fillMaxWidth().padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(stringResource(R.string.documents_empty), style = MaterialTheme.typography.bodyLarge)
-                    Button(onClick = { nav.navigate("document_form") }) {
-                        Text(stringResource(R.string.dashboard_create_document))
-                    }
-                }
+                UiState.Empty -> EmptyState(
+                    icon = Icons.Filled.Description,
+                    title = stringResource(R.string.documents_empty),
+                    body = "",
+                    actionLabel = stringResource(R.string.dashboard_create_document),
+                    onAction = { nav.navigate("document_form") }
+                )
                 is UiState.Loaded<*> -> if (filtered.isEmpty()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(stringResource(R.string.documents_filter_no_matches), style = MaterialTheme.typography.bodyLarge)
-                        Button(onClick = {
+                    EmptyState(
+                        icon = Icons.Filled.Description,
+                        title = stringResource(R.string.documents_filter_no_matches),
+                        body = "",
+                        actionLabel = stringResource(R.string.documents_filter_clear),
+                        onAction = {
                             searchText = ""
                             typeFilter = null
                             statusFilter = null
-                        }) { Text(stringResource(R.string.documents_filter_clear)) }
-                    }
+                        }
+                    )
                 } else {
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),

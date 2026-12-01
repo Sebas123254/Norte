@@ -267,21 +267,18 @@ fun SettingsScreen(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AppThemeConfig.entries.forEach { config ->
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        AppThemeConfig.entries.forEachIndexed { index, config ->
                             val label = when (config) {
                                 AppThemeConfig.SYSTEM -> stringResource(R.string.settings_theme_system)
                                 AppThemeConfig.LIGHT -> stringResource(R.string.settings_theme_light)
                                 AppThemeConfig.DARK -> stringResource(R.string.settings_theme_dark)
                             }
-                            FilterChip(
+                            SegmentedButton(
                                 selected = settings.themeConfig == config,
                                 onClick = { vm.setTheme(config) },
-                                label = { Text(label) },
-                                modifier = Modifier.weight(1f)
+                                shape = SegmentedButtonDefaults.itemShape(index, AppThemeConfig.entries.size),
+                                label = { Text(label) }
                             )
                         }
                     }

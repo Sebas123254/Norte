@@ -14,6 +14,13 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import coil.compose.AsyncImage
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -64,6 +71,13 @@ class ScannerViewModel @Inject constructor(
 }
 
 @Composable
+private fun ScannerBackButton(modifier: Modifier, nav: NavController) {
+    IconButton(onClick = { nav.popBackStack() }, modifier = modifier.padding(8.dp)) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+    }
+}
+
+@Composable
 fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -90,15 +104,18 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
     }
 
     if (!hasPermission) {
-        Column(
-            Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(stringResource(R.string.scanner_ui_camera_permission_required))
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = { permLauncher.launch(Manifest.permission.CAMERA) }) { Text(stringResource(R.string.scanner_ui_grant_permission)) }
-            OutlinedButton(onClick = { vm.saveScanned(null, defaultName) { nav.popBackStack() } }) { Text(stringResource(R.string.scanner_ui_create_without_photo)) }
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(stringResource(R.string.scanner_ui_camera_permission_required))
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = { permLauncher.launch(Manifest.permission.CAMERA) }) { Text(stringResource(R.string.scanner_ui_grant_permission)) }
+                OutlinedButton(onClick = { vm.saveScanned(null, defaultName) { nav.popBackStack() } }) { Text(stringResource(R.string.scanner_ui_create_without_photo)) }
+            }
+            ScannerBackButton(Modifier.align(Alignment.TopStart).statusBarsPadding(), nav)
         }
     } else {
         val imageCapture = remember { ImageCapture.Builder().build() }
@@ -127,8 +144,10 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
                 }
             )
 
+            ScannerBackButton(Modifier.align(Alignment.TopStart).statusBarsPadding(), nav)
+
             Row(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedButton(onClick = { vm.saveScanned(null, defaultName) { nav.popBackStack() } }) {
@@ -162,12 +181,20 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
             onDismissRequest = { discardPendingScan() },
             title = { Text(stringResource(R.string.documents_scanner_dialog_title)) },
             text = {
-                OutlinedTextField(
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AsyncImage(
+                        model = pendingUri,
+                        contentDescription = stringResource(R.string.document_detail_scanned_image),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(180.dp).clip(MaterialTheme.shapes.medium)
+                    )
+                    OutlinedTextField(
                     value = scannedName,
                     onValueChange = { scannedName = it },
                     label = { Text(stringResource(R.string.documents_scanner_name_label)) },
                     singleLine = true
-                )
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -12,6 +13,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.sierracode.norte.R
+import com.sierracode.norte.util.formatDate
 import com.sierracode.norte.ui.AppHapticEvent
 import com.sierracode.norte.ui.rememberAppHaptics
 import com.sierracode.norte.data.local.entity.Document
@@ -30,8 +32,6 @@ import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import androidx.compose.material3.*
@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.foundation.rememberScrollState
@@ -175,6 +176,21 @@ fun DocumentFormScreen(
         }
     }
 
+    val attachmentName = remember(fileUri) {
+        fileUri?.let { value ->
+            val uri = Uri.parse(value)
+            runCatching {
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null
+                )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: value
+        }
+    }
+
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
@@ -197,7 +213,7 @@ fun DocumentFormScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 }
             )
@@ -344,6 +360,23 @@ fun DocumentFormScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(if (fileUri == null) R.string.document_form_attach_file else R.string.document_form_file_ready))
                     }
+                    attachmentName?.let { fileName ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                fileName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { fileUri = null }) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.document_form_remove_attachment)
+                                )
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
@@ -426,7 +459,7 @@ private fun DateField(label: String, value: LocalDate?, onChange: (LocalDate?) -
             Column(modifier = Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelSmall)
                 Text(
-                    value?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.getDefault()))
+                    value?.let(::formatDate)
                         ?: stringResource(R.string.document_form_select_date),
                     style = MaterialTheme.typography.bodyLarge
                 )

@@ -19,7 +19,7 @@
 
     <!-- Dashboard -->
     <string name="dashboard_title">Norte</string>
-    <string name="dashboard_summary_month">Monthly summary</string>
+    <string name="dashboard_summary_month">Monthly summary · %1$s</string>
     <string name="dashboard_view_movements">View transactions</string>
     <string name="dashboard_amount_hidden">••••••</string>
     <string name="dashboard_hide_amounts">Hide amounts</string>
@@ -73,6 +73,13 @@
     <string name="documents_detail_title">Document details</string>
     <string name="documents_detail_loading">Loading document…</string>
     <string name="documents_detail_owner">Owner: %1$s</string>
+    <string name="documents_detail_type_label">Type</string>
+    <string name="documents_detail_owner_label">Owner</string>
+    <string name="documents_detail_category_label">Category</string>
+    <string name="documents_detail_status_label">Status</string>
+    <string name="documents_detail_issue_date_label">Issue date</string>
+    <string name="documents_detail_expiry_date_label">Expiration date</string>
+    <string name="documents_detail_notes_label">Notes</string>
     <string name="documents_detail_category">Category: %1$s</string>
     <string name="documents_detail_type">Type: %1$s</string>
     <string name="documents_detail_status">Status: %1$s</string>
@@ -151,6 +158,8 @@
     <string name="debts_strategy_plan_title">Repayment plan</string>
     <string name="debts_priority_format">Priority %1$d</string>
     <string name="debts_strategy_intro">Choose which balance to tackle first, and keep making the minimum payments on the others.</string>
+    <string name="debts_strategy_expand">Show strategy options</string>
+    <string name="debts_strategy_collapse">Hide strategy options</string>
     <string name="debts_strategy_snowball_description">Prioritize the debt with the lowest balance. Once it is paid off, add that payment to the minimum payment on the next debt.</string>
     <string name="debts_strategy_avalanche_description">Prioritize the debt with the highest interest rate. Once it is paid off, put that payment toward the next-highest rate; this usually reduces total interest.</string>
     <string name="debts_empty_no_debts_title">No outstanding debts</string>
@@ -321,6 +330,8 @@
     <string name="amount_positive_required">Enter a valid amount greater than zero</string>
     <string name="dashboard_salary_income_included">Includes estimated recurring income: %1$s</string>
     <string name="dashboard_salary_sources_title">Recurring income</string>
+    <string name="dashboard_salary_section_expanded">Section expanded</string>
+    <string name="dashboard_salary_section_collapsed">Section collapsed</string>
     <string name="dashboard_salary_sources_total">Estimated monthly total: %1$s</string>
     <string name="dashboard_salary_sources_empty">Add each income source to include it in your estimated monthly income.</string>
     <string name="dashboard_salary_source_period">%1$s · %2$s</string>
@@ -377,6 +388,8 @@
     <string name="stats_category_count_format">%1$d\ncategories</string>
 
     <string name="expenses_card_category_date_format">%1$s · %2$s</string>
+    <string name="expense_date_today">Today</string>
+    <string name="expense_date_yesterday">Yesterday</string>
     <string name="expense_error_amount_required">Enter an amount greater than 0</string>
     <string name="expense_error_amount_too_large">The amount exceeds the maximum allowed (%1$s)</string>
     <string name="expense_error_category_required">Enter the category name</string>
@@ -447,6 +460,8 @@
     <string name="goal_ui_withdraw_action">Withdraw</string>
     <string name="goal_ui_mark_purchased_title">Mark goal as purchased?</string>
     <string name="goal_ui_purchase_completed">Expense recorded and goal completed!</string>
+    <string name="goal_default_deposit_note">Goal deposit</string>
+    <string name="goal_default_withdrawal_note">Goal withdrawal</string>
     <string name="goal_ui_confirm_purchase">Confirm purchase</string>
     <string name="goal_ui_note_optional">Description or reason (optional)</string>
     <string name="goal_ui_invalid_amount">Enter a valid amount greater than 0</string>
@@ -511,13 +526,14 @@
     <string name="document_form_attachment_section">File and notes (optional)</string>
     <string name="document_form_attach_file">Attach photo or PDF</string>
     <string name="document_form_file_ready">File ready to save</string>
+    <string name="document_form_remove_attachment">Remove attached file</string>
     <string name="document_form_notes_label">Notes</string>
     <string name="document_form_notes_hint">Add a useful detail</string>
     <string name="document_form_save">Save document</string>
     <string name="document_form_select_date">Select date</string>
     <string name="document_form_accept">OK</string>
     <string name="document_detail_not_found">This document couldn\'t be found.</string>
-    <string name="document_detail_delete_confirmation">Delete document?</string>
+    <string name="document_detail_delete_confirmation">Delete %1$s?</string>
     <string name="document_detail_attachment">Attachment:</string>
     <string name="document_detail_pdf_file">PDF document</string>
     <string name="document_detail_pdf_app_missing">No app is available to open PDFs</string>
@@ -527,6 +543,8 @@
     <string name="document_status_expiring_singular">Expiring soon</string>
     <string name="document_status_expired_singular">Expired</string>
     <string name="document_status_unknown">Unknown</string>
+    <string name="document_status_no_expiry">No expiry date</string>
+    <string name="document_status_due_today">Due today</string>
     <string name="expense_form_edit_title">Edit transaction</string>
     <string name="expense_form_new_title">New transaction</string>
     <string name="expense_form_edit_subtitle">Update your transaction</string>
@@ -562,7 +580,7 @@
     <string name="statistics_ui_no_period_expenses">No expenses recorded in this period.</string>
     <string name="scanner_ui_camera_permission_required">Camera access is needed to scan.</string>
     <string name="scanner_ui_grant_permission">Grant permission</string>
-    <string name="scanner_ui_create_without_photo">Create without photo</string>
+    <string name="scanner_ui_create_without_photo">Continue without photo</string>
     <string name="scanner_ui_capture_error">Error: %1$s</string>
     <string name="scanner_ui_capture_photo">Capture photo</string>
     <string name="goal_ui_already_purchased">I bought it</string>

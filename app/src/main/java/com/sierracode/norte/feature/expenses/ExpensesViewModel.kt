@@ -32,7 +32,7 @@ data class FilterTotals(val expenses: Long, val incomes: Long) {
 @HiltViewModel
 class ExpensesViewModel @Inject constructor(
     private val repo: ExpenseRepository,
-    settingsStore: SettingsStore,
+    private val settingsStore: SettingsStore,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -49,6 +49,10 @@ class ExpensesViewModel @Inject constructor(
     val baseCurrency = settingsStore.settings
         .map { it.baseCurrency }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "MXN")
+
+    val amountsVisible = settingsStore.settings
+        .map { it.amountsVisible }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     // ---- Lista filtrada ----
     private val refreshVersion = MutableStateFlow(0)
