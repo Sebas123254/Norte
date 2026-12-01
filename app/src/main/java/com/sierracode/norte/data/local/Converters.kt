@@ -25,6 +25,9 @@ class Converters {
     @TypeConverter fun debtStrategyToString(v: DebtStrategy): String = v.name
     @TypeConverter fun stringToDebtStrategy(v: String): DebtStrategy = DebtStrategy.valueOf(v)
 
+    @TypeConverter fun debtTypeToString(v: DebtType): String = v.name
+    @TypeConverter fun stringToDebtType(v: String): DebtType = DebtType.valueOf(v)
+
     @TypeConverter fun debtStatusToString(v: DebtStatus): String = v.name
     @TypeConverter fun stringToDebtStatus(v: String): DebtStatus = DebtStatus.valueOf(v)
 

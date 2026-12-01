@@ -21,8 +21,8 @@ class AppDatabaseMigrationTest {
     )
 
     @Test
-    fun migrationFromVersion2To6PreservesLegacyExpenseData() {
-        val databaseName = "migration-v2-to-v6-test"
+    fun migrationFromVersion2To7PreservesLegacyData() {
+        val databaseName = "migration-v2-to-v7-test"
         val legacyDatabase = helper.createDatabase(databaseName, 2)
         legacyDatabase.execSQL(
             """
@@ -34,16 +34,21 @@ class AppDatabaseMigrationTest {
                 ('food', 'INGRESO', 6500, 'MXN', 'COMIDA', 'Restaurante', 20001, 'Café', 'Comida')
             """.trimIndent()
         )
+        legacyDatabase.execSQL(
+            "INSERT INTO `debts` (`id`, `creditorName`, `description`, `amountCents`, `interestRatePercent`, `minimumPaymentCents`, `dueDateEpochDay`, `strategy`, `status`, `createdAt`) " +
+                "VALUES ('legacy-debt', 'Friend', '', 10000, 0, 0, NULL, 'SNOWBALL', 'ACTIVA', 0)"
+        )
         legacyDatabase.close()
 
         val migratedDatabase = helper.runMigrationsAndValidate(
             databaseName,
-            6,
+            7,
             true,
             AppDatabase.MIGRATION_2_3,
             AppDatabase.MIGRATION_3_4,
             AppDatabase.MIGRATION_4_5,
-            AppDatabase.MIGRATION_5_6
+            AppDatabase.MIGRATION_5_6,
+            AppDatabase.MIGRATION_6_7
         )
         try {
             migratedDatabase.query(
@@ -65,6 +70,11 @@ class AppDatabaseMigrationTest {
                 assertEquals("Comida\nSubcategoría: Restaurante", cursor.getString(0))
                 assertEquals("Café", cursor.getString(1))
                 assertEquals("INGRESO", cursor.getString(2))
+                assertFalse(cursor.moveToNext())
+            }
+            migratedDatabase.query("SELECT type FROM debts WHERE id = 'legacy-debt'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("OTRA", cursor.getString(0))
                 assertFalse(cursor.moveToNext())
             }
         } finally {

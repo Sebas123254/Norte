@@ -66,7 +66,8 @@ fun ExpensesScreen(
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     val activeFilterCount = listOf(
         monthFilter !is MonthFilter.All,
-        categoryFilter != null
+        categoryFilter != null,
+        query.isNotBlank()
     ).count { it }
 
     val snackbarHost = remember { SnackbarHostState() }
@@ -160,7 +161,8 @@ fun ExpensesScreen(
             FilterPanelToggle(
                 expanded = filtersExpanded,
                 activeFilterCount = activeFilterCount,
-                onToggle = { filtersExpanded = !filtersExpanded }
+                onToggle = { filtersExpanded = !filtersExpanded },
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
 
             if (filtersExpanded) {
@@ -228,44 +230,56 @@ fun ExpensesScreen(
                 )
                 is UiState.Loaded -> {
                     val groupedItems = items.groupBy { LocalDate.ofEpochDay(it.dateEpochDay) }
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        item(key = "totals") {
-                            totals?.let { TotalsCard(it, baseCurrency, amountsVisible) }
+                    Column(Modifier.fillMaxSize()) {
+                        if (activeFilterCount > 0) {
+                            TextButton(
+                                onClick = vm::clearFilters,
+                                modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp)
+                            ) {
+                                Text(stringResource(R.string.expense_ui_clear_filters))
+                            }
                         }
-                        groupedItems.forEach { (date, expensesForDate) ->
-                            stickyHeader(key = "date-${date.toEpochDay()}") {
-                                Surface(color = MaterialTheme.colorScheme.background) {
-                                    Text(
-                                        text = when (date) {
-                                            LocalDate.now() -> stringResource(R.string.expense_date_today)
-                                            LocalDate.now().minusDays(1) -> stringResource(R.string.expense_date_yesterday)
-                                            else -> formatDate(date)
-                                        },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                                    )
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (activeFilterCount > 0) {
+                                item(key = "totals") {
+                                    totals?.let { TotalsCard(it, baseCurrency, amountsVisible) }
                                 }
                             }
-                            items(expensesForDate, key = { it.id }) { exp ->
-                                ExpenseRow(
-                                    expense = exp,
-                                    currency = baseCurrency,
-                                    amountsVisible = amountsVisible,
-                                    onClick = {
-                                        if (selection.isActive) selection.toggle(exp.id)
-                                        else nav.navigate("expenses/edit/${exp.id}")
-                                    },
-                                    selected = selection.isSelected(exp.id),
-                                    onLongClick = {
-                                        if (!selection.isSelected(exp.id)) selection.toggle(exp.id)
-                                    },
-                                    onDelete = { vm.deleteWithUndo(exp) }
-                                )
+                            groupedItems.forEach { (date, expensesForDate) ->
+                                stickyHeader(key = "date-${date.toEpochDay()}") {
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        Text(
+                                            text = when (date) {
+                                                LocalDate.now() -> stringResource(R.string.expense_date_today)
+                                                LocalDate.now().minusDays(1) -> stringResource(R.string.expense_date_yesterday)
+                                                else -> formatDate(date)
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                                items(expensesForDate, key = { it.id }) { exp ->
+                                    ExpenseRow(
+                                        expense = exp,
+                                        currency = baseCurrency,
+                                        amountsVisible = amountsVisible,
+                                        onClick = {
+                                            if (selection.isActive) selection.toggle(exp.id)
+                                            else nav.navigate("expenses/edit/${exp.id}")
+                                        },
+                                        selected = selection.isSelected(exp.id),
+                                        onLongClick = {
+                                            if (!selection.isSelected(exp.id)) selection.toggle(exp.id)
+                                        },
+                                        onDelete = { vm.deleteWithUndo(exp) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -290,31 +304,29 @@ private fun FilterChip(
 @Composable
 private fun TotalsCard(totals: FilterTotals, currency: String, amountsVisible: Boolean) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(stringResource(R.string.expense_ui_filtered_total), style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.height(4.dp))
+        Column(Modifier.padding(20.dp)) {
+            Text(stringResource(R.string.expense_ui_filtered_total), style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(
                     modifier = Modifier.semantics(mergeDescendants = true) {}
                 ) {
-                    Text(stringResource(R.string.expense_ui_expenses), style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.expense_ui_expenses), style = MaterialTheme.typography.labelMedium)
                     Text(
                         if (amountsVisible) formatMoney(totals.expenses, currency) else stringResource(R.string.dashboard_amount_hidden),
-                        style = MaterialTheme.typography.titleMedium.withTabularFigures(),
+                        style = MaterialTheme.typography.titleLarge.withTabularFigures(),
                         color = MaterialTheme.colorScheme.error
                     )
                 }
                 Column(
                     modifier = Modifier.semantics(mergeDescendants = true) {}
                 ) {
-                    Text(stringResource(R.string.expense_ui_income), style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.expense_ui_income), style = MaterialTheme.typography.labelMedium)
                     Text(
                         if (amountsVisible) formatMoney(totals.incomes, currency) else stringResource(R.string.dashboard_amount_hidden),
-                        style = MaterialTheme.typography.titleMedium.withTabularFigures(),
+                        style = MaterialTheme.typography.titleLarge.withTabularFigures(),
                         color = ExtendedTheme.success
                     )
                 }
@@ -322,10 +334,10 @@ private fun TotalsCard(totals: FilterTotals, currency: String, amountsVisible: B
                     modifier = Modifier.semantics(mergeDescendants = true) {},
                     horizontalAlignment = Alignment.End
                 ) {
-                    Text(stringResource(R.string.expense_ui_balance), style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.expense_ui_balance), style = MaterialTheme.typography.labelMedium)
                     Text(
                         if (amountsVisible) formatMoney(totals.balance, currency) else stringResource(R.string.dashboard_amount_hidden),
-                        style = MaterialTheme.typography.titleMedium.withTabularFigures(),
+                        style = MaterialTheme.typography.titleLarge.withTabularFigures(),
                         fontWeight = FontWeight.Bold,
                         color = if (totals.balance >= 0) ExtendedTheme.success else MaterialTheme.colorScheme.error
                     )

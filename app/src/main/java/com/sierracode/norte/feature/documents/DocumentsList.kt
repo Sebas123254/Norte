@@ -162,7 +162,8 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
             FilterPanelToggle(
                 expanded = filtersExpanded,
                 activeFilterCount = activeFilterCount,
-                onToggle = { filtersExpanded = !filtersExpanded }
+                onToggle = { filtersExpanded = !filtersExpanded },
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
 
             if (filtersExpanded) {

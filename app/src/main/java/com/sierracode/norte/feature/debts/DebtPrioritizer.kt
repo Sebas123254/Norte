@@ -3,6 +3,7 @@ package com.sierracode.norte.feature.debts
 import com.sierracode.norte.data.local.entity.Debt
 import com.sierracode.norte.data.local.entity.DebtStatus
 import com.sierracode.norte.data.local.entity.DebtStrategy
+import kotlin.math.roundToLong
 
 internal fun prioritizeDebts(debts: List<Debt>, strategy: DebtStrategy): List<Debt> {
     val unpaid = debts.filter { it.status != DebtStatus.PAGADA }
@@ -74,3 +75,96 @@ internal fun calculateDebtPayments(
 
     return DebtPaymentPlan(minimumRequired, payments, isUnderfunded = false)
 }
+
+internal data class DebtProjection(
+    val monthsToPayoff: Int?,
+    val totalInterestCents: Long,
+    val payoffByDebtId: Map<String, Int>
+)
+
+internal fun projectDebtPayoff(
+    debts: List<Debt>,
+    strategy: DebtStrategy,
+    monthlyBudgetCents: Long
+): DebtProjection {
+    val prioritized = prioritizeDebts(debts, strategy)
+        .filter { it.status != DebtStatus.PAGADA }
+    val balances = prioritized.associate { it.id to it.amountCents.coerceAtLeast(0L) }.toMutableMap()
+    val payoffByDebtId = mutableMapOf<String, Int>()
+    balances.filterValues { it == 0L }.keys.forEach { payoffByDebtId[it] = 0 }
+    if (balances.values.all { it == 0L }) {
+        return DebtProjection(0, 0L, payoffByDebtId.toMap())
+    }
+
+    val budget = monthlyBudgetCents.coerceAtLeast(0L)
+    fun minimumRequiredCents(): Long? {
+        var total = 0L
+        for (debt in prioritized) {
+            val balance = balances.getValue(debt.id)
+            if (balance == 0L) continue
+            val minimum = minOf(debt.minimumPaymentCents.coerceAtLeast(0L), balance)
+            if (minimum > Long.MAX_VALUE - total) return null
+            total += minimum
+        }
+        return total
+    }
+
+    val initialMinimumRequired = minimumRequiredCents()
+    if (initialMinimumRequired == null || initialMinimumRequired > budget) {
+        return DebtProjection(null, 0L, payoffByDebtId.toMap())
+    }
+
+    var totalInterestCents = 0L
+    for (month in 1..600) {
+        for (debt in prioritized) {
+            val balance = balances.getValue(debt.id)
+            if (balance == 0L) continue
+            val monthlyRate = debt.interestRatePercent.validInterestRate().toDouble() / 100.0 / 12.0
+            val interest = (balance.toDouble() * monthlyRate).roundToLong().coerceAtLeast(0L)
+            balances[debt.id] = addCentsSaturated(balance, interest)
+            totalInterestCents = addCentsSaturated(totalInterestCents, interest)
+        }
+
+        val minimumRequired = minimumRequiredCents()
+        if (minimumRequired == null || minimumRequired > budget) {
+            return DebtProjection(null, totalInterestCents, payoffByDebtId.toMap())
+        }
+
+        var available = budget
+        for (debt in prioritized) {
+            val balance = balances.getValue(debt.id)
+            if (balance == 0L) continue
+            val payment = minOf(debt.minimumPaymentCents.coerceAtLeast(0L), balance)
+            val remaining = balance - payment
+            balances[debt.id] = remaining
+            available -= payment
+            if (remaining == 0L) payoffByDebtId[debt.id] = month
+        }
+
+        val extraPriority = prioritizeDebts(
+            prioritized.mapNotNull { debt ->
+                val balance = balances.getValue(debt.id)
+                if (balance == 0L) null else debt.copy(amountCents = balance)
+            },
+            strategy
+        )
+        for (debt in extraPriority) {
+            if (available == 0L) break
+            val balance = balances.getValue(debt.id)
+            val payment = minOf(balance, available)
+            val remaining = balance - payment
+            balances[debt.id] = remaining
+            available -= payment
+            if (remaining == 0L) payoffByDebtId[debt.id] = month
+        }
+
+        if (balances.values.all { it == 0L }) {
+            return DebtProjection(month, totalInterestCents, payoffByDebtId.toMap())
+        }
+    }
+
+    return DebtProjection(null, totalInterestCents, payoffByDebtId.toMap())
+}
+
+private fun addCentsSaturated(balance: Long, amount: Long): Long =
+    if (amount > Long.MAX_VALUE - balance) Long.MAX_VALUE else balance + amount

@@ -422,6 +422,7 @@ class BackupManager @Inject constructor(
                 put("id", d.id)
                 put("creditorName", d.creditorName)
                 put("description", d.description)
+                put("type", d.type.name)
                 put("amountCents", d.amountCents)
                 put("interestRatePercent", d.interestRatePercent.toDouble())
                 put("minimumPaymentCents", d.minimumPaymentCents)
@@ -540,6 +541,7 @@ class BackupManager @Inject constructor(
                     id = obj.optString("id").ifEmpty { UUID.randomUUID().toString() },
                     creditorName = obj.optString("creditorName", ""),
                     description = obj.optString("description", ""),
+                    type = runCatching { DebtType.valueOf(obj.optString("type")) }.getOrDefault(DebtType.OTRA),
                     amountCents = obj.optLong("amountCents", 0L),
                     interestRatePercent = obj.optDouble("interestRatePercent", 0.0).toFloat(),
                     minimumPaymentCents = obj.optLong("minimumPaymentCents", 0L),

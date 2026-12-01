@@ -4,6 +4,7 @@ import com.sierracode.norte.data.local.entity.Debt
 import com.sierracode.norte.data.local.entity.DebtStatus
 import com.sierracode.norte.data.local.entity.DebtStrategy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DebtPrioritizerTest {
@@ -145,6 +146,66 @@ class DebtPrioritizerTest {
         val plan = calculateDebtPayments(debts, DebtStrategy.SNOWBALL, monthlyBudgetCents = 100L)
 
         assertEquals(mapOf("first" to 20L, "second" to 30L), plan.paymentsCentsByDebtId)
+    }
+
+    @Test
+    fun projectionPaysThreeNoInterestDebtsAndRollsFreedMinimums() {
+        val projection = projectDebtPayoff(
+            debts = listOf(
+                debt("small", amount = 100L, rate = 0f, minimum = 10L),
+                debt("medium", amount = 200L, rate = 0f, minimum = 10L),
+                debt("large", amount = 300L, rate = 0f, minimum = 10L)
+            ),
+            strategy = DebtStrategy.SNOWBALL,
+            monthlyBudgetCents = 100L
+        )
+
+        assertEquals(6, projection.monthsToPayoff)
+        assertEquals(0L, projection.totalInterestCents)
+        assertEquals(mapOf("small" to 2, "medium" to 4, "large" to 6), projection.payoffByDebtId)
+    }
+
+    @Test
+    fun projectionAccruesRoundedMonthlyInterest() {
+        val projection = projectDebtPayoff(
+            debts = listOf(debt("interest", amount = 10_000L, rate = 12f, minimum = 100L)),
+            strategy = DebtStrategy.SNOWBALL,
+            monthlyBudgetCents = 1_100L
+        )
+
+        assertEquals(10, projection.monthsToPayoff)
+        assertEquals(537L, projection.totalInterestCents)
+        assertEquals(mapOf("interest" to 10), projection.payoffByDebtId)
+    }
+
+    @Test
+    fun projectionReturnsNullWhenBudgetCannotCoverMinimums() {
+        val projection = projectDebtPayoff(
+            debts = listOf(
+                debt("first", amount = 1_000L, rate = 0f, minimum = 600L),
+                debt("second", amount = 2_000L, rate = 0f, minimum = 500L)
+            ),
+            strategy = DebtStrategy.SNOWBALL,
+            monthlyBudgetCents = 1_099L
+        )
+
+        assertNull(projection.monthsToPayoff)
+    }
+
+    @Test
+    fun projectionDoesNotChargeInterestToZeroRateDebtAlongsideInterestBearingDebt() {
+        val projection = projectDebtPayoff(
+            debts = listOf(
+                debt("interest", amount = 1_000L, rate = 12f),
+                debt("no-interest", amount = 1_000L, rate = 0f)
+            ),
+            strategy = DebtStrategy.AVALANCHE,
+            monthlyBudgetCents = 1_000L
+        )
+
+        assertEquals(3, projection.monthsToPayoff)
+        assertEquals(10L, projection.totalInterestCents)
+        assertEquals(mapOf("interest" to 2, "no-interest" to 3), projection.payoffByDebtId)
     }
 
     private fun debt(
