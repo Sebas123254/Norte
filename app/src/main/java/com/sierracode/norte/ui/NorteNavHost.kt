@@ -87,9 +87,8 @@ fun NorteNavHost(
                             selected = selectedRoute == item.route,
                             onClick = {
                                 nav.navigate(item.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    popUpTo(nav.graph.findStartDestination().id) { inclusive = false }
                                     launchSingleTop = true
-                                    restoreState = true
                                 }
                             },
                             icon = { Icon(item.icon, contentDescription = labelText) },
