@@ -626,4 +626,6 @@
     <string name="settings_processing">Processing data…</string>
     <string name="notification_action_view">View</string>
     <string name="notification_action_postpone">Snooze 1 day</string>
+    <string name="dashboard_quick_expense_name_label">Name (optional)</string>
+    <string name="dashboard_quick_expense_name_hint">E.g. Tacos, gas, Netflix</string>
 </resources>

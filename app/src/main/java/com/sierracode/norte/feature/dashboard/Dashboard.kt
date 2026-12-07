@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.verticalScroll
@@ -104,6 +105,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -303,7 +305,7 @@ class DashboardViewModel @Inject constructor(
     var quickExpenseSaving by mutableStateOf(false)
         private set
 
-    fun addQuickExpense(amountCents: Long, category: String) {
+    fun addQuickExpense(amountCents: Long, category: String, name: String) {
         val selectedCategory = ExpenseCategory.entries.firstOrNull { it.name == category }
         if (amountCents <= 0L || selectedCategory == null) {
             quickExpenseSaveErrorEvent = true
@@ -321,6 +323,7 @@ class DashboardViewModel @Inject constructor(
                         amountCents = amountCents,
                         currency = baseCurrency.value,
                         category = selectedCategory,
+                        merchant = name.trim().ifBlank { null },
                         dateEpochDay = LocalDate.now().toEpochDay(),
                         type = TransactionType.GASTO
                     )
@@ -1496,8 +1499,9 @@ private fun QuickExpenseSheet(
     sheetState: SheetState,
     isSaving: Boolean,
     onDismissRequest: () -> Unit,
-    onSave: (Long, String) -> Unit
+    onSave: (Long, String, String) -> Unit
 ) {
+    var nameText by rememberSaveable { mutableStateOf("") }
     var amountText by rememberSaveable { mutableStateOf("") }
     var categoryName by rememberSaveable { mutableStateOf(ExpenseCategory.COMIDA.name) }
     var amountError by rememberSaveable { mutableStateOf(false) }
@@ -1517,6 +1521,7 @@ private fun QuickExpenseSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -1535,6 +1540,22 @@ private fun QuickExpenseSheet(
                 prefix = { Text(currency) },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Next
+                ),
+                isError = amountError,
+                supportingText = if (amountError) {
+                    { Text(stringResource(R.string.amount_positive_required)) }
+                } else null,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().focusRequester(amountFocusRequester)
+            )
+            OutlinedTextField(
+                value = nameText,
+                onValueChange = { nameText = it.take(60) },
+                label = { Text(stringResource(R.string.dashboard_quick_expense_name_label)) },
+                placeholder = { Text(stringResource(R.string.dashboard_quick_expense_name_hint)) },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
                     imeAction = ImeAction.Done
                 ),
                 keyboardActions = KeyboardActions(onDone = {
@@ -1542,15 +1563,11 @@ private fun QuickExpenseSheet(
                         if (amountCents == null || amountCents <= 0L) {
                             amountError = true
                             haptics.perform(AppHapticEvent.Reject)
-                        } else onSave(amountCents, categoryName)
+                        } else onSave(amountCents, categoryName, nameText)
                     }
                 }),
-                isError = amountError,
-                supportingText = if (amountError) {
-                    { Text(stringResource(R.string.amount_positive_required)) }
-                } else null,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().focusRequester(amountFocusRequester)
+                modifier = Modifier.fillMaxWidth()
             )
             Column {
                 Text(
@@ -1580,7 +1597,7 @@ private fun QuickExpenseSheet(
                         amountError = true
                         haptics.perform(AppHapticEvent.Reject)
                     }
-                    else onSave(amountCents, categoryName)
+                    else onSave(amountCents, categoryName, nameText)
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {

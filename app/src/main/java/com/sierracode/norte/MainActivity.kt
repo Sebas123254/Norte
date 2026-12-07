@@ -71,6 +71,7 @@ class MainActivity : FragmentActivity() {
         splash.setKeepOnScreenCondition { keepSplash }
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        locked = savedInstanceState?.getBoolean(KEY_LOCKED, true) ?: true
         pendingDocumentIds = readDocumentIds(intent)
         setContent {
             val settings by settingsStore.settings.collectAsState(initial = null)
@@ -160,6 +161,12 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // Solo se conserva "desbloqueado" al rotar; en cualquier otro caso (p. ej. proceso eliminado) queda bloqueado.
+        outState.putBoolean(KEY_LOCKED, if (isChangingConfigurations) locked else true)
+    }
+
     override fun onStop() {
         super.onStop()
         lastBackgroundAt = SystemClock.elapsedRealtime()
@@ -213,5 +220,9 @@ class MainActivity : FragmentActivity() {
         val ids = intent?.getStringArrayListExtra(ReminderSupport.EXTRA_DOCUMENT_IDS)
         intent?.removeExtra(ReminderSupport.EXTRA_DOCUMENT_IDS)
         return ids?.takeIf { it.isNotEmpty() }
+    }
+
+    private companion object {
+        const val KEY_LOCKED = "locked"
     }
 }

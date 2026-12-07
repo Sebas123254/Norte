@@ -607,6 +607,15 @@
     <string name="statistics_ui_category_chart_description">Gráfica circular de distribución de gastos por categoría. </string>
     <string name="statistics_ui_no_period_expenses">Sin gastos registrados en el período.</string>
     <string name="scanner_ui_camera_permission_required">La cámara se necesita para escanear.</string>
+    <string name="scanner_ui_grant_permission">Dar permiso</string>
+    <string name="scanner_ui_create_without_photo">Continuar sin foto</string>
+    <string name="scanner_ui_capture_error">Error: %1$s</string>
+    <string name="scanner_ui_capture_photo">Capturar foto</string>
+    <string name="scanner_ui_photo_help">Foto %1$d de %2$d. Si es licencia o ID, agrega también el reverso.</string>
+    <string name="scanner_ui_add_another_photo">Agregar otra foto</string>
+    <string name="scanner_ui_view_photos">Ver fotos (%1$d)</string>
+    <string name="scanner_ui_photos_taken">%1$d fotos tomadas</string>
+    <string name="scanner_ui_max_photos_reached">Máximo de fotos alcanzado</string>
     <string name="goal_ui_already_purchased">Ya la compré</string>
     <string name="settings_error_unknown">Error desconocido</string>
     <string name="settings_error_export">Error al exportar: %1$s</string>
@@ -616,4 +625,6 @@
     <string name="settings_processing">Procesando datos…</string>
     <string name="notification_action_view">Ver</string>
     <string name="notification_action_postpone">Posponer 1 día</string>
+    <string name="dashboard_quick_expense_name_label">Nombre (opcional)</string>
+    <string name="dashboard_quick_expense_name_hint">Ej. Tacos, gasolina, Netflix</string>
 </resources>

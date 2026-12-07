@@ -60,6 +60,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import javax.inject.Inject
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -549,7 +550,7 @@ fun SettingsScreen(
                                 val message = if (result.isSuccess) {
                                     successClearDataMsg
                                 } else {
-                                    "Error al borrar datos: ${result.exceptionOrNull()?.localizedMessage ?: "Error desconocido"}"
+                                    String.format(errorClearMsg, result.exceptionOrNull()?.localizedMessage ?: unknownErrorMsg)
                                 }
                                 snackbarHostState.showSnackbar(message)
                             }
