@@ -53,17 +53,16 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
 
-// shortcut: colors repeat after nine custom categories; expand the palette if that becomes common.
-private val customCategoryPalette = listOf(
-    ExpenseCategory.COMIDA,
-    ExpenseCategory.TRANSPORTE,
-    ExpenseCategory.VIVIENDA,
-    ExpenseCategory.EDUCACION,
-    ExpenseCategory.ENTRETENIMIENTO,
-    ExpenseCategory.SALUD,
-    ExpenseCategory.ROPA,
-    ExpenseCategory.IMPUESTOS_FONDO_EMERGENCIA,
-    ExpenseCategory.OTROS
+// Colores distintos a los de las categorías base. Se repiten a partir de la novena categoría personalizada.
+private val customCategoryColors = listOf(
+    Color(0xFF00838F),
+    Color(0xFFC0392B),
+    Color(0xFF7CB342),
+    Color(0xFF283593),
+    Color(0xFFFDD835),
+    Color(0xFF9E9D24),
+    Color(0xFFFF8A80),
+    Color(0xFF455A64)
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -543,7 +542,7 @@ private fun CategoryDistributionCard(
                 }
             } else {
                 // Gráfica de Dona en Canvas con descripción accesible
-                val customColors = customCategoryPalette.map { it.color() }
+                val customColors = customCategoryColors
                 var customColorIndex = 0
                 val categoryColors = distribution.map { item ->
                     if (item.customName != null) {

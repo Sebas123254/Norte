@@ -1,5 +1,7 @@
 package com.sierracode.norte
 
+import android.view.WindowManager
+
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -75,6 +77,16 @@ class MainActivity : FragmentActivity() {
             LaunchedEffect(settings) { if (settings != null) keepSplash = false }
             LaunchedEffect(settings?.appLockEnabled, locked) {
                 if (settings?.appLockEnabled == true && locked) showUnlockPrompt()
+            }
+            LaunchedEffect(settings?.appLockEnabled) {
+                if (settings?.appLockEnabled == true) {
+                    window.setFlags(
+                        WindowManager.LayoutParams.FLAG_SECURE,
+                        WindowManager.LayoutParams.FLAG_SECURE
+                    )
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
             }
             val isDark = when (settings?.themeConfig) {
                 AppThemeConfig.LIGHT -> false
