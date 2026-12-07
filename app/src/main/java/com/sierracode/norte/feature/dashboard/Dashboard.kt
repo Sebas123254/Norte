@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
@@ -627,7 +628,7 @@ fun DashboardScreen(
                     onDelete = { source -> deletingSalarySourceId = source.id }
                 )
             }
-            Spacer(modifier = Modifier.navigationBarsPadding().height(56.dp))
+            Spacer(modifier = Modifier.navigationBarsPadding().height(88.dp))
         }
         }
     }
@@ -1050,7 +1051,7 @@ private fun BalanceCard(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(CircleShape),
-                        color = balanceColor,
+                        color = if (ratio >= 1.0) MaterialTheme.colorScheme.error else balanceColor,
                         trackColor = balanceColor.copy(alpha = 0.18f)
                     )
                 }
@@ -1382,8 +1383,8 @@ private fun NearestGoalCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = when {
-                                daysLeft < 0L -> "Fecha límite vencida"
-                                daysLeft == 0L -> "Vence hoy"
+                                daysLeft < 0L -> stringResource(R.string.goals_expired)
+                                daysLeft == 0L -> stringResource(R.string.document_status_due_today)
                                 else -> stringResource(R.string.common_days_left_format, daysLeft)
                             },
                             style = MaterialTheme.typography.labelSmall,
@@ -1514,6 +1515,8 @@ private fun QuickExpenseSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -1532,11 +1535,19 @@ private fun QuickExpenseSheet(
                 prefix = { Text(currency) },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Decimal,
-                    imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                    imeAction = ImeAction.Done
                 ),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (!isSaving) {
+                        if (amountCents == null || amountCents <= 0L) {
+                            amountError = true
+                            haptics.perform(AppHapticEvent.Reject)
+                        } else onSave(amountCents, categoryName)
+                    }
+                }),
                 isError = amountError,
                 supportingText = if (amountError) {
-                    { Text("Ingresa un monto válido mayor a 0") }
+                    { Text(stringResource(R.string.amount_positive_required)) }
                 } else null,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(amountFocusRequester)

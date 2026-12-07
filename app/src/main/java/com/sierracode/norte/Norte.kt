@@ -26,10 +26,10 @@ class Norte : Application(), Configuration.Provider {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Documentos",
+                getString(R.string.channel_name_documentos),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Notificaciones sobre documentos próximos a vencer"
+                description = getString(R.string.channel_description_documentos)
             }
             
             val manager = getSystemService(NotificationManager::class.java)

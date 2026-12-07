@@ -1,5 +1,7 @@
 <resources>
-    <style name="Theme.Norte" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Norte" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F8FAFC</item>
+    </style>
     <style name="Theme.Norte.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>

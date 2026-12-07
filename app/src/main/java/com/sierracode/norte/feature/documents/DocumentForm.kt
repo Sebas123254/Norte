@@ -371,7 +371,10 @@ fun DocumentFormScreen(
                     ) {
                         Icon(Icons.Filled.AttachFile, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(if (attachmentUris.isEmpty()) R.string.document_form_attach_file else R.string.document_form_file_ready))
+                        Text(
+                            if (attachmentUris.isEmpty()) stringResource(R.string.document_form_attach_file)
+                            else "${stringResource(R.string.document_form_attach_file)} (${attachmentUris.size}/$MAX_DOCUMENT_ATTACHMENTS)"
+                        )
                     }
                     if (attachmentLimitExceeded) {
                         Text(

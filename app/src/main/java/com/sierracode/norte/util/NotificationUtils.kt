@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import com.sierracode.norte.R
 
 object NotificationUtils {
     fun sendNotification(
@@ -28,12 +29,12 @@ object NotificationUtils {
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .addAction(
                 android.R.drawable.ic_menu_view,
-                "Ver",
+                context.getString(R.string.notification_action_view),
                 actionViewIntent
             )
             .addAction(
                 android.R.drawable.ic_menu_my_calendar,
-                "Posponer 1 día",
+                context.getString(R.string.notification_action_postpone),
                 actionPostponeIntent
             )
             .build()

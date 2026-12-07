@@ -148,7 +148,7 @@ fun ExpensesScreen(
                 trailingIcon = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { vm.setQuery("") }) {
-                            Icon(Icons.Filled.Close, null)
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.documents_search_clear))
                         }
                     }
                 },
@@ -422,7 +422,7 @@ private fun ExpenseRow(
             )
             Box {
                 IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Filled.MoreVert, null)
+                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.shared_more_options))
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(

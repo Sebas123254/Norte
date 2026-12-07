@@ -69,7 +69,7 @@ class SnoozeWorker @AssistedInject constructor(
             ReminderSupport.NOTIFICATION_ID,
             title,
             message,
-            android.R.drawable.ic_menu_my_calendar,
+            android.R.drawable.ic_menu_view,
             ReminderSupport.viewPendingIntent(applicationContext, validIds),
             ReminderSupport.postponePendingIntent(applicationContext, validIds)
         )

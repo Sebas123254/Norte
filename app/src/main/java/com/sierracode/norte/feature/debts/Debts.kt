@@ -474,7 +474,7 @@ fun DebtsScreen(
             if (!selection.isActive) {
                 ExtendedFloatingActionButton(
                     onClick = { showAddDialog = true },
-                    modifier = Modifier.semantics { contentDescription = newDebtLabel },
+                    modifier = Modifier,
                     icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                     text = { Text(newDebtLabel) }
                 )

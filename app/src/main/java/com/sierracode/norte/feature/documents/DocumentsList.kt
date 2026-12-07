@@ -159,6 +159,25 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
     ) { p ->
         Box(modifier = Modifier.fillMaxSize().padding(p)) {
         Column(Modifier.fillMaxSize()) {
+            OutlinedTextField(
+                value = searchText,
+                onValueChange = { searchText = it },
+                placeholder = { Text(stringResource(R.string.documents_search_hint)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                trailingIcon = {
+                    if (searchText.isNotEmpty()) {
+                        IconButton(onClick = { searchText = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.documents_search_clear))
+                        }
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+
             FilterPanelToggle(
                 expanded = filtersExpanded,
                 activeFilterCount = activeFilterCount,
@@ -167,24 +186,6 @@ fun DocumentsListScreen(nav: NavController, vm: DocumentsViewModel = hiltViewMod
             )
 
             if (filtersExpanded) {
-                OutlinedTextField(
-                    value = searchText,
-                    onValueChange = { searchText = it },
-                    placeholder = { Text(stringResource(R.string.documents_search_hint)) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    trailingIcon = {
-                        if (searchText.isNotEmpty()) {
-                            IconButton(onClick = { searchText = "" }) {
-                                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.documents_search_clear))
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                )
 
                 Row(
                     modifier = Modifier

@@ -618,4 +618,12 @@
     <string name="scanner_ui_photos_taken">%1$d photos taken</string>
     <string name="scanner_ui_max_photos_reached">Maximum number of photos reached</string>
     <string name="goal_ui_already_purchased">I bought it</string>
+    <string name="settings_error_unknown">Unknown error</string>
+    <string name="settings_error_export">Export failed: %1$s</string>
+    <string name="settings_error_restore">Restore failed: %1$s</string>
+    <string name="settings_error_csv">CSV export failed: %1$s</string>
+    <string name="settings_error_clear">Could not delete data: %1$s</string>
+    <string name="settings_processing">Processing data…</string>
+    <string name="notification_action_view">View</string>
+    <string name="notification_action_postpone">Snooze 1 day</string>
 </resources>

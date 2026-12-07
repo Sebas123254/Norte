@@ -48,6 +48,7 @@ class OnboardingViewModel @Inject constructor(
 private const val PAGE_COUNT = 4
 private val REMINDER_OPTIONS = listOf(15, 30, 60, 90)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OnboardingScreen(vm: OnboardingViewModel = hiltViewModel()) {
     val pagerState = rememberPagerState(pageCount = { PAGE_COUNT })
@@ -119,7 +120,10 @@ fun OnboardingScreen(vm: OnboardingViewModel = hiltViewModel()) {
                         stringResource(R.string.onboarding_currency_label),
                         style = MaterialTheme.typography.labelLarge
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         SettingsStore.SUPPORTED_CURRENCIES.forEach { code ->
                             FilterChip(
                                 selected = currency == code,
@@ -133,7 +137,10 @@ fun OnboardingScreen(vm: OnboardingViewModel = hiltViewModel()) {
                         stringResource(R.string.onboarding_reminder_label),
                         style = MaterialTheme.typography.labelLarge
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         REMINDER_OPTIONS.forEach { days ->
                             FilterChip(
                                 selected = reminderDays == days,

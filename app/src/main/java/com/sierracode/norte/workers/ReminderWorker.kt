@@ -85,7 +85,7 @@ class ReminderWorker @AssistedInject constructor(
                 ReminderSupport.NOTIFICATION_ID,
                 item.title,
                 item.body,
-                android.R.drawable.ic_menu_my_calendar,
+                android.R.drawable.ic_menu_view,
                 ReminderSupport.viewPendingIntent(applicationContext, ids),
                 ReminderSupport.postponePendingIntent(applicationContext, ids)
             )
@@ -98,13 +98,12 @@ class ReminderWorker @AssistedInject constructor(
                 ReminderSupport.NOTIFICATION_ID,
                 summaryTitle,
                 summaryBody,
-                android.R.drawable.ic_menu_my_calendar,
+                android.R.drawable.ic_menu_view,
                 ReminderSupport.viewPendingIntent(applicationContext, ids),
                 ReminderSupport.postponePendingIntent(applicationContext, ids)
             )
         }
 
-        // ✅ Fix: actualizar lastNotifiedHito de CADA doc con su propio hito
         dueItems.forEach {
             documentRepository.updateLastNotifiedHito(it.doc.id, it.daysUntilExpiry)
         }
@@ -112,20 +111,8 @@ class ReminderWorker @AssistedInject constructor(
         return Result.success()
     }
 
-    /**
-     * Determina si `daysUntilExpiry` corresponde a un hito de notificación.
-     *
-     * Hitos fijos: 60, 30, 14, 7, 3, 1, 0 días antes del vencimiento.
-     * Solo se notifica si el hito cae dentro de la ventana de `reminderLeadDays`
-     * del documento. Así evitamos mandar una notificación cada día entre
-     * `reminderLeadDays` y 0.
-     *
-     * Si prefieres el comportamiento "notificar cualquier día dentro del rango"
-     * (el que tenías originalmente), reemplaza el cuerpo por:
-     *     return daysUntilExpiry in 0..reminderLeadDays
-     */
     private fun isMilestone(daysUntilExpiry: Int, reminderLeadDays: Int): Boolean {
-        if (daysUntilExpiry < 0) return false            // ya vencido, sin aviso
+        if (daysUntilExpiry < 0) return false
         if (daysUntilExpiry > reminderLeadDays) return false
         return daysUntilExpiry in MILESTONES
     }

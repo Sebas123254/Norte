@@ -553,10 +553,10 @@ private fun CategoryDistributionCard(
                     }
                 }
 
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Box(
                         modifier = Modifier.size(140.dp),
@@ -572,6 +572,8 @@ private fun CategoryDistributionCard(
                         ) {
                             var startAngle = -90f
                             val strokeWidth = 22.dp.toPx()
+                            val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                            val arcTopLeft = Offset(strokeWidth / 2, strokeWidth / 2)
 
                             distribution.forEachIndexed { index, item ->
                                 val sweep = (item.percentage.toFloat() / 100f) * 360f
@@ -581,6 +583,8 @@ private fun CategoryDistributionCard(
                                         startAngle = startAngle,
                                         sweepAngle = sweep,
                                         useCenter = false,
+                                        topLeft = arcTopLeft,
+                                        size = arcSize,
                                         style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
                                     )
                                     startAngle += sweep
@@ -600,7 +604,7 @@ private fun CategoryDistributionCard(
 
                     // Leyenda de categorías con porcentaje y monto
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         distribution.forEachIndexed { index, item ->

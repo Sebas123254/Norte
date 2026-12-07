@@ -80,7 +80,7 @@ class ScannerViewModel @Inject constructor(
 
 @Composable
 private fun ScannerBackButton(modifier: Modifier, nav: NavController) {
-    IconButton(onClick = { nav.popBackStack() }, modifier = modifier.padding(8.dp)) {
+    FilledTonalIconButton(onClick = { nav.popBackStack() }, modifier = modifier.padding(8.dp)) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
     }
 }
@@ -178,8 +178,14 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
 
             ScannerBackButton(Modifier.align(Alignment.TopStart).statusBarsPadding(), nav)
 
-            Column(
+            Surface(
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+                color = Color.Black.copy(alpha = 0.6f),
+                contentColor = Color.White,
+                shape = MaterialTheme.shapes.large
+            ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -226,7 +232,8 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
                     if (pendingPhotoUris.isNotEmpty()) {
                         OutlinedButton(
                             enabled = !isCapturing,
-                            onClick = { showSaveDialog = true }
+                            onClick = { showSaveDialog = true },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                         ) {
                             Text(stringResource(R.string.scanner_ui_view_photos, pendingPhotoUris.size))
                         }
@@ -234,7 +241,8 @@ fun ScannerDocumentScreen(nav: NavController, vm: ScannerViewModel = hiltViewMod
                 }
                 TextButton(
                     enabled = !isCapturing,
-                    onClick = { continueWithoutPhoto() }
+                    onClick = { continueWithoutPhoto() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
                 ) {
                     Text(stringResource(R.string.scanner_ui_create_without_photo))
                 }

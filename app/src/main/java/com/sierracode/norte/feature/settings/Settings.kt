@@ -59,7 +59,7 @@ import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import javax.inject.Inject
+import java.util.Locale
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -158,7 +158,7 @@ class SettingsViewModel @Inject constructor(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     nav: NavController,
@@ -178,6 +178,11 @@ fun SettingsScreen(
     val successRestoreBackupMsg = stringResource(R.string.settings_backup_restore_success)
     val successExportCsvMsg = stringResource(R.string.settings_csv_export_success)
     val successClearDataMsg = stringResource(R.string.settings_data_cleared_success)
+    val unknownErrorMsg = stringResource(R.string.settings_error_unknown)
+    val errorExportMsg = stringResource(R.string.settings_error_export)
+    val errorRestoreMsg = stringResource(R.string.settings_error_restore)
+    val errorCsvMsg = stringResource(R.string.settings_error_csv)
+    val errorClearMsg = stringResource(R.string.settings_error_clear)
 
     // Lanzador para Exportar ZIP de Respaldo
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -189,7 +194,7 @@ fun SettingsScreen(
                     val message = if (result.isSuccess) {
                         successExportBackupMsg
                     } else {
-                        "Error al exportar: ${result.exceptionOrNull()?.localizedMessage ?: "Error desconocido"}"
+                        String.format(errorExportMsg, result.exceptionOrNull()?.localizedMessage ?: unknownErrorMsg)
                     }
                     snackbarHostState.showSnackbar(message)
                 }
@@ -207,7 +212,7 @@ fun SettingsScreen(
                     val message = if (result.isSuccess) {
                         successRestoreBackupMsg
                     } else {
-                        "Error al restaurar: ${result.exceptionOrNull()?.localizedMessage ?: "Error desconocido"}"
+                        String.format(errorRestoreMsg, result.exceptionOrNull()?.localizedMessage ?: unknownErrorMsg)
                     }
                     snackbarHostState.showSnackbar(message)
                 }
@@ -225,7 +230,7 @@ fun SettingsScreen(
                     val message = if (result.isSuccess) {
                         successExportCsvMsg
                     } else {
-                        "Error al exportar CSV: ${result.exceptionOrNull()?.localizedMessage ?: "Error desconocido"}"
+                        String.format(errorCsvMsg, result.exceptionOrNull()?.localizedMessage ?: unknownErrorMsg)
                     }
                     snackbarHostState.showSnackbar(message)
                 }
@@ -305,9 +310,10 @@ fun SettingsScreen(
                         }
                     }
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         SettingsStore.SUPPORTED_CURRENCIES.forEach { currency ->
                             val isCurrent = settings.baseCurrency == currency
@@ -515,7 +521,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     CircularProgressIndicator()
-                    Text("Procesando datos…", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.settings_processing), style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -568,14 +574,19 @@ fun SettingsScreen(
     // Diálogo de Días de Anticipación
     if (showReminderDialog) {
         var daysText by remember { mutableStateOf(settings.defaultReminderDays.toString()) }
+        var daysError by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showReminderDialog = false },
             title = { Text(stringResource(R.string.settings_reminders_days_dialog_title)) },
             text = {
                 OutlinedTextField(
                     value = daysText,
-                    onValueChange = { daysText = it.filter { ch -> ch.isDigit() } },
+                    onValueChange = { daysText = it.filter { ch -> ch.isDigit() }; daysError = false },
                     label = { Text(stringResource(R.string.settings_reminders_days_label)) },
+                    isError = daysError,
+                    supportingText = if (daysError) {
+                        { Text(stringResource(R.string.amount_positive_required)) }
+                    } else null,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Done
@@ -587,10 +598,12 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val days = daysText.toIntOrNull() ?: 30
+                        val days = daysText.toIntOrNull() ?: 0
                         if (days > 0) {
                             vm.setReminderDays(days)
                             showReminderDialog = false
+                        } else {
+                            daysError = true
                         }
                     }
                 ) {
@@ -681,8 +694,8 @@ private fun ChangeCurrencyDialog(
                     Text(
                         text = stringResource(
                             R.string.settings_currency_preview,
-                            money(10_000L, currentCurrency),
-                            money(convertedCents, newCurrency)
+                            String.format(Locale.US, "%s %.2f", currentCurrency, 100.0),
+                            String.format(Locale.US, "%s %.2f", newCurrency, convertedCents / 100.0)
                         ),
                         style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant

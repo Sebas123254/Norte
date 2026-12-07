@@ -424,7 +424,7 @@ fun GoalsScreen(
             if (filtersExpanded) {
                 Row(
                     modifier = Modifier
-                        .horizontalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState(initial = Int.MAX_VALUE))
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -463,7 +463,7 @@ fun GoalsScreen(
 
                 Row(
                     modifier = Modifier
-                        .horizontalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState(initial = Int.MAX_VALUE))
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -795,6 +795,7 @@ private fun GoalCard(
             }
 
             if (!isCompleted) {
+                Spacer(modifier = Modifier.height(12.dp))
                 FilledTonalButton(onClick = onDeposit, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -1536,10 +1537,10 @@ fun AddEditGoalScreen(
     var description by rememberSaveable { mutableStateOf("") }
     var targetAmountText by rememberSaveable { mutableStateOf("") }
     var currentAmountText by rememberSaveable { mutableStateOf("") }
-    var priority by remember { mutableStateOf(GoalPriority.MEDIA) }
-    var status by remember { mutableStateOf(GoalStatus.PENDIENTE) }
-    var hasTargetDate by remember { mutableStateOf(false) }
-    var targetDate by remember { mutableStateOf<LocalDate?>(null) }
+    var priority by rememberSaveable { mutableStateOf(GoalPriority.MEDIA) }
+    var status by rememberSaveable { mutableStateOf(GoalStatus.PENDIENTE) }
+    var hasTargetDate by rememberSaveable { mutableStateOf(false) }
+    var targetDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var loaded by rememberSaveable { mutableStateOf(false) }
     var isSaving by rememberSaveable { mutableStateOf(false) }
