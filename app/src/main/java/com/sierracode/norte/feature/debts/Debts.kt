@@ -55,9 +55,9 @@ import com.sierracode.norte.data.local.entity.DebtStatus
 import com.sierracode.norte.data.local.entity.DebtStrategy
 import com.sierracode.norte.data.local.entity.DebtType
 import com.sierracode.norte.data.local.repository.DebtRepository
+import com.sierracode.norte.data.local.repository.SalaryRepository
 import com.sierracode.norte.data.settings.PaymentStrategy
 import com.sierracode.norte.data.settings.SettingsStore
-import com.sierracode.norte.data.settings.monthlyEquivalentCents
 import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.asUiState
 import com.sierracode.norte.ui.components.EmptyState
@@ -173,6 +173,7 @@ private fun DebtStrategy.toPaymentStrategy(): PaymentStrategy = when (this) {
 @HiltViewModel
 class DebtsViewModel @Inject constructor(
     private val repo: DebtRepository,
+    salaryRepo: SalaryRepository,
     private val settingsStore: SettingsStore,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
@@ -181,8 +182,14 @@ class DebtsViewModel @Inject constructor(
     val amountsVisible = settingsStore.settings
         .map { it.amountsVisible }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
-    val monthlyIncomeCents: StateFlow<Long> = settingsStore.settings
-        .map { runCatching { it.salarySources.monthlyEquivalentCents() }.getOrDefault(0L) }
+    val monthlyIncomeCents: StateFlow<Long> = salaryRepo.observeActive()
+        .map { salaries ->
+            runCatching {
+                salaries.fold(0L) { total, salary ->
+                    Math.addExact(total, salary.frequency.monthlyEquivalentCents(salary.amountCents))
+                }
+            }.getOrDefault(0L)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     val selectedFilter = MutableStateFlow(DebtFilter.TODAS)

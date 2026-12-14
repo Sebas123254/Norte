@@ -22,6 +22,16 @@ class CurrencyConverter @Inject constructor(
             }
             db.expenseDao().upsertAll(expenses)
 
+            val incomes = db.incomeDao().getAll().map {
+                it.copy(amountCents = convertCurrencyCents(it.amountCents, rate), currency = newCurrency)
+            }
+            db.incomeDao().upsertAll(incomes)
+
+            val salaries = db.salaryDao().getAll().map {
+                it.copy(amountCents = convertCurrencyCents(it.amountCents, rate))
+            }
+            db.salaryDao().upsertAll(salaries)
+
             val goals = db.goalDao().getAll().map {
                 it.copy(
                     targetAmountCents = convertCurrencyCents(it.targetAmountCents, rate),
@@ -44,12 +54,6 @@ class CurrencyConverter @Inject constructor(
             db.debtDao().upsertAll(debts)
         }
         val current = settingsStore.settings.first()
-        val listaConvertida = current.salarySources.map {
-            it.copy(amountCents = convertCurrencyCents(it.amountCents, rate).coerceAtLeast(1L))
-        }
-        if (listaConvertida.isNotEmpty()) {
-            settingsStore.setSalarySources(listaConvertida)
-        }
         if (current.monthlyDebtBudgetCents > 0) {
             settingsStore.setMonthlyDebtBudget(convertCurrencyCents(current.monthlyDebtBudgetCents, rate))
         }

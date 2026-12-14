@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import com.sierracode.norte.data.local.entity.DebtStrategy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.Base64
@@ -60,17 +61,11 @@ data class AppSettings(
     val onboardingCompleted: Boolean = false,
     val debtStrategy: DebtStrategy? = null,
     val paymentStrategy: PaymentStrategy? = null,
-    val salarySources: List<SalarySource> = emptyList(),
     val monthlyDebtBudgetCents: Long = 0L,
     val monthlyDebtBudgetPercent: Int = 0,
     val appLockEnabled: Boolean = false,
     val amountsVisible: Boolean = true
 )
-
-internal fun encodeSalarySources(sources: List<SalarySource>): String = sources.joinToString("\n") { source ->
-    val encodedName = Base64.getUrlEncoder().withoutPadding().encodeToString(source.name.toByteArray(UTF_8))
-    "${source.id}|${source.amountCents}|${source.frequency.name}|$encodedName"
-}
 
 internal fun decodeSalarySources(encoded: String): List<SalarySource> {
     if (encoded.isEmpty()) return emptyList()
@@ -113,6 +108,7 @@ class SettingsStore @Inject constructor(
         val SALARY_FREQUENCY = stringPreferencesKey("salary_frequency")
         val MONTHLY_DEBT_BUDGET_CENTS = longPreferencesKey("monthly_debt_budget_cents")
         val MONTHLY_DEBT_BUDGET_PERCENT = intPreferencesKey("monthly_debt_budget_percent")
+        val SALARIES_MIGRATED = booleanPreferencesKey("salaries_migrated")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -127,18 +123,6 @@ class SettingsStore @Inject constructor(
             },
             paymentStrategy = p[Keys.PAYMENT_STRATEGY]?.let { stored ->
                 runCatching { PaymentStrategy.valueOf(stored) }.getOrNull()
-            },
-            salarySources = p[Keys.SALARY_SOURCES]?.let { raw -> runCatching { decodeSalarySources(raw) }.getOrDefault(emptyList()) } ?: run {
-                val legacyAmount = (p[Keys.SALARY_AMOUNT_CENTS]
-                    ?: p[Keys.LEGACY_SALARY_PER_FORTNIGHT_CENTS]
-                    ?: 0L).coerceAtLeast(0L)
-                val legacyFrequency = p[Keys.SALARY_FREQUENCY]?.let { stored ->
-                    runCatching { SalaryFrequency.valueOf(stored) }.getOrNull()
-                } ?: SalaryFrequency.BIWEEKLY
-                val validLegacyAmount = legacyAmount.coerceAtMost(legacyFrequency.maxSalaryAmountCents)
-                if (validLegacyAmount == 0L) emptyList() else listOf(
-                    SalarySource("legacy_salary", "", validLegacyAmount, legacyFrequency)
-                )
             },
             monthlyDebtBudgetCents = (p[Keys.MONTHLY_DEBT_BUDGET_CENTS] ?: 0L).coerceAtLeast(0L),
             monthlyDebtBudgetPercent = (p[Keys.MONTHLY_DEBT_BUDGET_PERCENT] ?: 0).coerceIn(0, 100),
@@ -167,19 +151,30 @@ class SettingsStore @Inject constructor(
         context.dataStore.edit { it[Keys.PAYMENT_STRATEGY] = strategy.name }
     }
 
-    suspend fun setSalarySources(sources: List<SalarySource>) {
-        require(sources.map { it.id }.distinct().size == sources.size)
-        sources.forEach { source ->
-            require(source.id.isNotBlank() && '|' !in source.id && '\n' !in source.id)
-            require((source.name.isNotBlank() || source.id == "legacy_salary") && source.name.length <= 60)
-            require(source.amountCents in 1L..source.frequency.maxSalaryAmountCents)
+    suspend fun legacySalarySources(): List<SalarySource> {
+        val p = context.dataStore.data.first()
+        return p[Keys.SALARY_SOURCES]?.let { raw ->
+            runCatching { decodeSalarySources(raw) }.getOrDefault(emptyList())
+        } ?: run {
+            val legacyAmount = (p[Keys.SALARY_AMOUNT_CENTS]
+                ?: p[Keys.LEGACY_SALARY_PER_FORTNIGHT_CENTS]
+                ?: 0L).coerceAtLeast(0L)
+            val legacyFrequency = p[Keys.SALARY_FREQUENCY]?.let { stored ->
+                runCatching { SalaryFrequency.valueOf(stored) }.getOrNull()
+            } ?: SalaryFrequency.BIWEEKLY
+            val validLegacyAmount = legacyAmount.coerceAtMost(legacyFrequency.maxSalaryAmountCents)
+            if (validLegacyAmount == 0L) emptyList() else listOf(
+                SalarySource("legacy_salary", "", validLegacyAmount, legacyFrequency)
+            )
         }
-        sources.monthlyEquivalentCents()
+    }
+
+    suspend fun clearLegacySalarySources() {
         context.dataStore.edit { preferences ->
-            preferences[Keys.SALARY_SOURCES] = encodeSalarySources(sources)
+            preferences.remove(Keys.SALARY_SOURCES)
             preferences.remove(Keys.SALARY_AMOUNT_CENTS)
-            preferences.remove(Keys.SALARY_FREQUENCY)
             preferences.remove(Keys.LEGACY_SALARY_PER_FORTNIGHT_CENTS)
+            preferences.remove(Keys.SALARY_FREQUENCY)
         }
     }
 
@@ -207,6 +202,13 @@ class SettingsStore @Inject constructor(
 
     suspend fun setAmountsVisible(visible: Boolean) {
         context.dataStore.edit { it[Keys.AMOUNTS_VISIBLE] = visible }
+    }
+
+    suspend fun isSalariesMigrated(): Boolean =
+        context.dataStore.data.first()[Keys.SALARIES_MIGRATED] == true
+
+    suspend fun markSalariesMigrated() {
+        context.dataStore.edit { it[Keys.SALARIES_MIGRATED] = true }
     }
 
     companion object {

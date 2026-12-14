@@ -145,6 +145,21 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun exportIncomesCsv(uri: Uri, context: Context, onComplete: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            isProcessingBackup = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { os ->
+                        backupManager.exportIncomesToCsv(os)
+                    } ?: throw IOException("No se pudo abrir el destino de archivo.")
+                }
+            }
+            isProcessingBackup = false
+            onComplete(result)
+        }
+    }
+
     fun clearAllData(onComplete: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
             isProcessingBackup = true
@@ -178,6 +193,7 @@ fun SettingsScreen(
     val successExportBackupMsg = stringResource(R.string.settings_backup_export_success)
     val successRestoreBackupMsg = stringResource(R.string.settings_backup_restore_success)
     val successExportCsvMsg = stringResource(R.string.settings_csv_export_success)
+    val successExportIncomesCsvMsg = stringResource(R.string.settings_incomes_csv_export_success)
     val successClearDataMsg = stringResource(R.string.settings_data_cleared_success)
     val unknownErrorMsg = stringResource(R.string.settings_error_unknown)
     val errorExportMsg = stringResource(R.string.settings_error_export)
@@ -230,6 +246,24 @@ fun SettingsScreen(
                 coroutineScope.launch {
                     val message = if (result.isSuccess) {
                         successExportCsvMsg
+                    } else {
+                        String.format(errorCsvMsg, result.exceptionOrNull()?.localizedMessage ?: unknownErrorMsg)
+                    }
+                    snackbarHostState.showSnackbar(message)
+                }
+            }
+        }
+    }
+
+    // Lanzador para Exportar Ingresos a CSV
+    val exportIncomesCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            vm.exportIncomesCsv(uri, context) { result ->
+                coroutineScope.launch {
+                    val message = if (result.isSuccess) {
+                        successExportIncomesCsvMsg
                     } else {
                         String.format(errorCsvMsg, result.exceptionOrNull()?.localizedMessage ?: unknownErrorMsg)
                     }
@@ -460,6 +494,19 @@ fun SettingsScreen(
                         Icon(Icons.Filled.TableChart, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.settings_export_csv_btn))
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val date = DateTimeFormatter.ofPattern("yyyyMMdd").format(LocalDate.now())
+                            exportIncomesCsvLauncher.launch("ingresos_norte_$date.csv")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !vm.isProcessingBackup
+                    ) {
+                        Icon(Icons.Filled.TableChart, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.settings_export_incomes_csv_btn))
                     }
                 }
             }

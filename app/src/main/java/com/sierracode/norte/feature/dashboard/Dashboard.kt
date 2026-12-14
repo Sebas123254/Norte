@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.focus.FocusRequester
@@ -45,17 +46,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -69,17 +65,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -101,7 +92,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -126,10 +116,9 @@ import com.sierracode.norte.data.local.repository.DebtRepository
 import com.sierracode.norte.data.local.repository.DocumentRepository
 import com.sierracode.norte.data.local.repository.ExpenseRepository
 import com.sierracode.norte.data.local.repository.GoalRepository
-import com.sierracode.norte.data.settings.SalaryFrequency
-import com.sierracode.norte.data.settings.SalarySource
+import com.sierracode.norte.data.local.repository.IncomeRepository
+import com.sierracode.norte.data.local.repository.SalaryRepository
 import com.sierracode.norte.data.settings.SettingsStore
-import com.sierracode.norte.data.settings.monthlyEquivalentCents
 import com.sierracode.norte.feature.expenses.color
 import com.sierracode.norte.feature.expenses.icon
 import com.sierracode.norte.feature.expenses.label
@@ -165,9 +154,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
-import java.math.BigDecimal
 import java.time.temporal.ChronoUnit
-import java.util.UUID
 import javax.inject.Inject
 
 data class MonthlySummary(
@@ -183,6 +170,8 @@ data class DashboardDebtSummary(val totalCents: Long, val creditors: List<String
 class DashboardViewModel @Inject constructor(
     docRepo: DocumentRepository,
     private val expenseRepo: ExpenseRepository,
+    private val incomeRepo: IncomeRepository,
+    private val salaryRepo: SalaryRepository,
     goalRepo: GoalRepository,
     debtRepo: DebtRepository,
     private val settingsStore: SettingsStore,
@@ -194,10 +183,6 @@ class DashboardViewModel @Inject constructor(
     val baseCurrency: StateFlow<String> = settingsStore.settings
         .map { it.baseCurrency }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "MXN")
-
-    val salarySources: StateFlow<List<SalarySource>> = settingsStore.settings
-        .map { it.salarySources }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val amountsVisible: StateFlow<Boolean> = settingsStore.settings
         .map { it.amountsVisible }
@@ -217,12 +202,27 @@ class DashboardViewModel @Inject constructor(
         val today = LocalDate.now()
         val startOfMonth = today.withDayOfMonth(1).toEpochDay()
         val endOfMonth = today.withDayOfMonth(today.lengthOfMonth()).toEpochDay()
+        val monthIncomesBySalary = incomeRepo.observeAll().map { incomes ->
+            incomes
+                .asSequence()
+                .filter { it.dateEpochDay in startOfMonth..endOfMonth && it.salaryId != null }
+                .groupBy { it.salaryId!! }
+                .mapValues { (_, list) ->
+                    list.fold(0L) { sum, income -> Math.addExact(sum, income.amountCents) }
+                }
+        }
         combine(
             expenseRepo.observeTotalExpenses(startOfMonth, endOfMonth),
-            expenseRepo.observeTotalIncome(startOfMonth, endOfMonth),
-            settingsStore.settings
-        ) { spent, recordedIncome, settings ->
-            val estimatedSalaryIncome = settings.salarySources.monthlyEquivalentCents()
+            incomeRepo.observeTotalIncome(startOfMonth, endOfMonth),
+            salaryRepo.observeActive(),
+            monthIncomesBySalary
+        ) { spent, recordedIncome, activeSalaries, incomesBySalary ->
+            val estimatedSalaryIncome = activeSalaries.fold(0L) { acc, salary ->
+                val monthlyEquivalent = salary.frequency.monthlyEquivalentCents(salary.amountCents)
+                val collected = incomesBySalary[salary.id] ?: 0L
+                val pending = (monthlyEquivalent - collected).coerceAtLeast(0L)
+                Math.addExact(acc, pending)
+            }
             val income = Math.addExact(recordedIncome, estimatedSalaryIncome)
             MonthlySummary(
                 balance = income - spent,
@@ -289,10 +289,6 @@ class DashboardViewModel @Inject constructor(
         refreshVersion.update { it + 1 }
     }
 
-    fun saveSalarySources(sources: List<SalarySource>) = viewModelScope.launch {
-        settingsStore.setSalarySources(sources)
-    }
-
     fun retry() {
         refreshingSections.value = emptySet()
         refreshVersion.update { it + 1 }
@@ -353,18 +349,13 @@ fun DashboardScreen(
 ) {
     val currency by vm.baseCurrency.collectAsStateWithLifecycle()
     val monthlyState by vm.monthlySummary.collectAsStateWithLifecycle()
-    val salarySources by vm.salarySources.collectAsStateWithLifecycle()
     val documentsState by vm.expiringDocs.collectAsStateWithLifecycle()
     val goalState by vm.nearestGoal.collectAsStateWithLifecycle()
     val debtState by vm.debtSummary.collectAsStateWithLifecycle()
     val amountsVisible by vm.amountsVisible.collectAsStateWithLifecycle()
-    var showSalarySection by rememberSaveable { mutableStateOf(false) }
     var showQuickActionsSheet by rememberSaveable { mutableStateOf(false) }
     var showQuickExpenseSheet by rememberSaveable { mutableStateOf(false) }
     var pendingQuickAction by remember { mutableStateOf<QuickAction?>(null) }
-    var showSalarySourceDialog by rememberSaveable { mutableStateOf(false) }
-    var editingSalarySourceId by rememberSaveable { mutableStateOf<String?>(null) }
-    var deletingSalarySourceId by rememberSaveable { mutableStateOf<String?>(null) }
     val quickActionsLabel = stringResource(R.string.dashboard_quick_action_open)
     val haptics = rememberAppHaptics()
     val quickActionsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -388,7 +379,7 @@ fun DashboardScreen(
         if (!showQuickActionsSheet && pendingQuickAction != null) {
             when (pendingQuickAction) {
                 QuickAction.EXPENSE -> showQuickExpenseSheet = true
-                QuickAction.INCOME -> nav.navigate("expenses/add/INGRESO")
+                QuickAction.INCOME -> nav.navigate("incomes/add")
                 QuickAction.DOCUMENT -> nav.navigate("document_form")
                 QuickAction.GOAL -> nav.navigate("goals/create")
                 QuickAction.DEBT -> nav.navigate("debts?add=true") { launchSingleTop = true }
@@ -514,7 +505,7 @@ fun DashboardScreen(
                             accentColor = ExtendedTheme.success,
                             amountsVisible = amountsVisible,
                             modifier = Modifier.weight(1f),
-                            onClick = { nav.navigate(Route.Expenses.route) }
+                            onClick = { nav.navigate("incomes") }
                         )
                     }
                     if (state.data.estimatedSalaryIncome > 0L) {
@@ -525,7 +516,11 @@ fun DashboardScreen(
                                 else stringResource(R.string.dashboard_amount_hidden)
                             ),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(role = Role.Button) { nav.navigate("salaries") }
+                                .padding(vertical = 4.dp, horizontal = 2.dp)
                         )
                     }
                 }
@@ -601,36 +596,6 @@ fun DashboardScreen(
                 )
             }
             }
-            val salarySectionState = stringResource(
-                if (showSalarySection) R.string.dashboard_salary_section_expanded
-                else R.string.dashboard_salary_section_collapsed
-            )
-            OutlinedButton(
-                onClick = { showSalarySection = !showSalarySection },
-                modifier = Modifier.fillMaxWidth().semantics { stateDescription = salarySectionState }
-            ) {
-                Text(stringResource(R.string.dashboard_salary_sources_title), modifier = Modifier.weight(1f))
-                Icon(
-                    imageVector = if (showSalarySection) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = null
-                )
-            }
-            if (showSalarySection) {
-                SalaryIncomeCard(
-                    sources = salarySources,
-                    currency = currency,
-                    amountsVisible = amountsVisible,
-                    onAdd = {
-                        editingSalarySourceId = null
-                        showSalarySourceDialog = true
-                    },
-                    onEdit = { source ->
-                        editingSalarySourceId = source.id
-                        showSalarySourceDialog = true
-                    },
-                    onDelete = { source -> deletingSalarySourceId = source.id }
-                )
-            }
             Spacer(modifier = Modifier.navigationBarsPadding().height(88.dp))
         }
         }
@@ -652,250 +617,6 @@ fun DashboardScreen(
             onAction = { action -> pendingQuickAction = action }
         )
     }
-
-    val editingSalarySource = salarySources.firstOrNull { it.id == editingSalarySourceId }
-    if (showSalarySourceDialog) {
-        SalarySourceDialog(
-            source = editingSalarySource,
-            defaultName = stringResource(R.string.dashboard_salary_default_name, salarySources.size + 1),
-            currency = currency,
-            onDismiss = { showSalarySourceDialog = false },
-            onSave = { name, amountCents, frequency ->
-                val source = SalarySource(
-                    id = editingSalarySource?.id ?: UUID.randomUUID().toString(),
-                    name = name,
-                    amountCents = amountCents,
-                    frequency = frequency
-                )
-                val updatedSources = if (editingSalarySource == null) {
-                    salarySources + source
-                } else {
-                    salarySources.map { if (it.id == source.id) source else it }
-                }
-                val totalIsValid = try {
-                    updatedSources.monthlyEquivalentCents()
-                    true
-                } catch (_: ArithmeticException) {
-                    false
-                }
-                if (totalIsValid) {
-                    vm.saveSalarySources(updatedSources)
-                    showSalarySourceDialog = false
-                }
-                totalIsValid
-            }
-        )
-    }
-
-    val deletingSalarySource = salarySources.firstOrNull { it.id == deletingSalarySourceId }
-    if (deletingSalarySource != null) {
-        AlertDialog(
-            onDismissRequest = { deletingSalarySourceId = null },
-            title = { Text(stringResource(R.string.dashboard_salary_delete_title)) },
-            text = { Text(stringResource(R.string.dashboard_salary_delete_message, deletingSalarySource.name.ifBlank { stringResource(R.string.dashboard_salary_legacy_name) })) },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.saveSalarySources(salarySources.filterNot { it.id == deletingSalarySource.id })
-                    deletingSalarySourceId = null
-                }) { Text(stringResource(R.string.action_delete)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingSalarySourceId = null }) { Text(stringResource(R.string.action_cancel)) }
-            }
-        )
-    }
-}
-
-private fun SalaryFrequency.labelRes(): Int = when (this) {
-    SalaryFrequency.WEEKLY -> R.string.salary_frequency_weekly
-    SalaryFrequency.BIWEEKLY -> R.string.salary_frequency_biweekly
-    SalaryFrequency.MONTHLY -> R.string.salary_frequency_monthly
-}
-
-@Composable
-private fun SalaryIncomeCard(
-    sources: List<SalarySource>,
-    currency: String,
-    amountsVisible: Boolean,
-    onAdd: () -> Unit,
-    onEdit: (SalarySource) -> Unit,
-    onDelete: (SalarySource) -> Unit
-) {
-    val monthlyTotal = remember(sources) { sources.monthlyEquivalentCents() }
-    val legacyName = stringResource(R.string.dashboard_salary_legacy_name)
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(R.string.dashboard_salary_sources_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    stringResource(
-                        R.string.dashboard_salary_sources_total,
-                        if (amountsVisible) money(monthlyTotal, currency)
-                        else stringResource(R.string.dashboard_amount_hidden)
-                    ),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            if (sources.isEmpty()) {
-                Text(
-                    stringResource(R.string.dashboard_salary_sources_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-            } else {
-                sources.forEachIndexed { index, source ->
-                    if (index > 0) {
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                source.name.ifBlank { legacyName },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                stringResource(
-                                    R.string.dashboard_salary_source_period,
-                                    if (amountsVisible) money(source.amountCents, currency)
-                                    else stringResource(R.string.dashboard_amount_hidden),
-                                    stringResource(source.frequency.labelRes())
-                                ),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                stringResource(
-                                    R.string.dashboard_salary_source_monthly,
-                                    if (amountsVisible) money(source.frequency.monthlyEquivalentCents(source.amountCents), currency)
-                                    else stringResource(R.string.dashboard_amount_hidden)
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
-                        IconButton(onClick = { onEdit(source) }) {
-                            Icon(
-                                Icons.Filled.Edit,
-                                contentDescription = stringResource(
-                                    R.string.dashboard_salary_edit_content_description,
-                                    source.name.ifBlank { legacyName }
-                                )
-                            )
-                        }
-                        IconButton(onClick = { onDelete(source) }) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = stringResource(
-                                    R.string.dashboard_salary_delete_content_description,
-                                    source.name.ifBlank { legacyName }
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-            OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.dashboard_salary_add))
-            }
-        }
-    }
-}
-
-@Composable
-private fun SalarySourceDialog(
-    source: SalarySource?,
-    defaultName: String,
-    currency: String,
-    onDismiss: () -> Unit,
-    onSave: (name: String, amountCents: Long, frequency: SalaryFrequency) -> Boolean
-) {
-    val legacyName = stringResource(R.string.dashboard_salary_legacy_name)
-    var name by rememberSaveable(source?.id, defaultName) {
-        mutableStateOf(source?.name?.ifBlank { legacyName } ?: defaultName)
-    }
-    var salaryText by rememberSaveable(source?.id) {
-        mutableStateOf(source?.amountCents?.let { BigDecimal.valueOf(it, 2).toPlainString() } ?: "")
-    }
-    var frequency by rememberSaveable(source?.id) {
-        mutableStateOf(source?.frequency ?: SalaryFrequency.WEEKLY)
-    }
-    var error by rememberSaveable(source?.id) { mutableStateOf<Int?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(stringResource(if (source == null) R.string.dashboard_salary_add_title else R.string.dashboard_salary_edit_title))
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.take(60); error = null },
-                    label = { Text(stringResource(R.string.dashboard_salary_name_label)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = salaryText,
-                    onValueChange = { salaryText = sanitizeDecimalInput(it, 2); error = null },
-                    label = { Text(stringResource(R.string.debts_plan_salary_label)) },
-                    supportingText = { Text(stringResource(R.string.debts_plan_salary_helper)) },
-                    prefix = { Text(currency) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(stringResource(R.string.debts_plan_frequency_label), style = MaterialTheme.typography.labelLarge)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SalaryFrequency.entries.forEachIndexed { index, option ->
-                        SegmentedButton(
-                            selected = frequency == option,
-                            onClick = { frequency = option; error = null },
-                            shape = SegmentedButtonDefaults.itemShape(index, SalaryFrequency.entries.size),
-                            label = { Text(stringResource(option.labelRes())) }
-                        )
-                    }
-                }
-                error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val amount = parseMoneyToCents(salaryText)
-                error = when {
-                    name.isBlank() -> R.string.dashboard_salary_name_invalid
-                    amount == null || amount <= 0L -> R.string.debts_plan_salary_invalid
-                    amount > frequency.maxSalaryAmountCents -> R.string.debts_plan_salary_too_large
-                    else -> null
-                }
-                if (error == null && amount != null && !onSave(name.trim(), amount, frequency)) {
-                    error = R.string.dashboard_salary_total_too_large
-                }
-            }) { Text(stringResource(R.string.action_save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-        }
-    )
 }
 
 // ==========================================

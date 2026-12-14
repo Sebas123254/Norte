@@ -48,6 +48,7 @@ import com.sierracode.norte.data.settings.SettingsStore
 import com.sierracode.norte.ui.NorteNavHost
 import com.sierracode.norte.ui.theme.NorteTheme
 import com.sierracode.norte.workers.ReminderSupport
+import com.sierracode.norte.workers.SalaryReminderWorker
 import com.sierracode.norte.util.APP_LOCK_AUTHENTICATORS
 import com.sierracode.norte.util.canUseAppLock
 import com.sierracode.norte.feature.onboarding.OnboardingScreen
@@ -65,6 +66,7 @@ class MainActivity : FragmentActivity() {
     private var lastBackgroundAt = 0L
     private var authenticating = false
     private var pendingDocumentIds by mutableStateOf<List<String>?>(null)
+    private var pendingSalaryId by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
@@ -73,6 +75,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         locked = savedInstanceState?.getBoolean(KEY_LOCKED, true) ?: true
         pendingDocumentIds = readDocumentIds(intent)
+        pendingSalaryId = readSalaryId(intent)
         setContent {
             val settings by settingsStore.settings.collectAsState(initial = null)
             LaunchedEffect(settings) { if (settings != null) keepSplash = false }
@@ -114,7 +117,9 @@ class MainActivity : FragmentActivity() {
                             false -> OnboardingScreen()
                             true -> NorteNavHost(
                                 pendingDocumentIds = pendingDocumentIds,
-                                onDeepLinkHandled = { pendingDocumentIds = null }
+                                onDeepLinkHandled = { pendingDocumentIds = null },
+                                pendingSalaryId = pendingSalaryId,
+                                onSalaryDeepLinkHandled = { pendingSalaryId = null }
                             )
                         }
                     }
@@ -214,12 +219,19 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingDocumentIds = readDocumentIds(intent)
+        pendingSalaryId = readSalaryId(intent)
     }
 
     private fun readDocumentIds(intent: Intent?): List<String>? {
         val ids = intent?.getStringArrayListExtra(ReminderSupport.EXTRA_DOCUMENT_IDS)
         intent?.removeExtra(ReminderSupport.EXTRA_DOCUMENT_IDS)
         return ids?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun readSalaryId(intent: Intent?): String? {
+        val id = intent?.getStringExtra(SalaryReminderWorker.EXTRA_SALARY_ID)
+        intent?.removeExtra(SalaryReminderWorker.EXTRA_SALARY_ID)
+        return id?.takeIf { it.isNotBlank() }
     }
 
     private companion object {

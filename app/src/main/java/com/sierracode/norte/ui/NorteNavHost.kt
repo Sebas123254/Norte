@@ -30,6 +30,10 @@ import com.sierracode.norte.feature.expenses.ExpensesScreen
 import com.sierracode.norte.feature.goals.AddEditGoalScreen
 import com.sierracode.norte.feature.goals.GoalDetailScreen
 import com.sierracode.norte.feature.goals.GoalsScreen
+import com.sierracode.norte.feature.incomes.AddEditIncomeScreen
+import com.sierracode.norte.feature.incomes.IncomesScreen
+import com.sierracode.norte.feature.salaries.AddEditSalaryScreen
+import com.sierracode.norte.feature.salaries.SalariesScreen
 import com.sierracode.norte.feature.settings.SettingsScreen
 import com.sierracode.norte.feature.statistics.StatisticsScreen
 
@@ -55,7 +59,9 @@ private val bottomItems = listOf(
 @Composable
 fun NorteNavHost(
     pendingDocumentIds: List<String>? = null,
-    onDeepLinkHandled: () -> Unit = {}
+    onDeepLinkHandled: () -> Unit = {},
+    pendingSalaryId: String? = null,
+    onSalaryDeepLinkHandled: () -> Unit = {}
 ) {
     val nav = rememberNavController()
     LaunchedEffect(pendingDocumentIds) {
@@ -66,6 +72,11 @@ fun NorteNavHost(
             nav.navigate(Route.Documents.route) { launchSingleTop = true }
         }
         onDeepLinkHandled()
+    }
+    LaunchedEffect(pendingSalaryId) {
+        val salaryId = pendingSalaryId ?: return@LaunchedEffect
+        nav.navigate("incomes/add?salaryId=$salaryId") { launchSingleTop = true }
+        onSalaryDeepLinkHandled()
     }
     val backstack by nav.currentBackStackEntryAsState()
     val current = backstack?.destination?.route?.substringBefore('?')
@@ -119,6 +130,27 @@ fun NorteNavHost(
                 route = "expenses/edit/{expenseId}",
                 arguments = listOf(navArgument("expenseId") { type = NavType.StringType })
             ) { AddEditExpenseScreen(nav) }
+            composable("incomes") { IncomesScreen(nav) }
+            composable(
+                route = "incomes/add?salaryId={salaryId}",
+                arguments = listOf(
+                    navArgument("salaryId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) { AddEditIncomeScreen(nav) }
+            composable(
+                route = "incomes/edit/{incomeId}",
+                arguments = listOf(navArgument("incomeId") { type = NavType.StringType })
+            ) { AddEditIncomeScreen(nav) }
+            composable("salaries") { SalariesScreen(nav) }
+            composable("salaries/add") { AddEditSalaryScreen(nav) }
+            composable(
+                route = "salaries/edit/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.StringType })
+            ) { AddEditSalaryScreen(nav) }
             composable(Route.Goals.route) { GoalsScreen(nav) }
             composable(
                 route = "debts?add={add}",

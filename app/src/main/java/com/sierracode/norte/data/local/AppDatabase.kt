@@ -13,8 +13,9 @@ import com.sierracode.norte.data.local.entity.*
         Document::class, Expense::class,
         Goal::class, Debt::class,
         GoalMovement::class,
+        Income::class, Salary::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -23,9 +24,11 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun expenseDao(): ExpenseDao
     abstract fun goalDao(): GoalDao
     abstract fun debtDao(): DebtDao
+    abstract fun incomeDao(): IncomeDao
+    abstract fun salaryDao(): SalaryDao
 
     companion object {
-        const val SCHEMA_VERSION = 8
+        const val SCHEMA_VERSION = 9
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -129,6 +132,68 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE documents ADD COLUMN `attachmentUris` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("UPDATE documents SET attachmentUris = fileUri WHERE fileUri IS NOT NULL AND fileUri != ''")
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `incomes` (
+                        `id` TEXT NOT NULL,
+                        `amountCents` INTEGER NOT NULL,
+                        `currency` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `customCategoryName` TEXT,
+                        `dateEpochDay` INTEGER NOT NULL,
+                        `source` TEXT,
+                        `notes` TEXT,
+                        `salaryId` TEXT,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_incomes_dateEpochDay` ON `incomes` (`dateEpochDay`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_incomes_salaryId` ON `incomes` (`salaryId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `salaries` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `origin` TEXT,
+                        `amountCents` INTEGER NOT NULL,
+                        `frequency` TEXT NOT NULL,
+                        `payDay` INTEGER,
+                        `active` INTEGER NOT NULL,
+                        `startDateEpochDay` INTEGER,
+                        `notes` TEXT,
+                        `lastRemindedDueEpochDay` INTEGER,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    INSERT INTO `incomes` (
+                        `id`, `amountCents`, `currency`, `category`, `customCategoryName`,
+                        `dateEpochDay`, `source`, `notes`, `salaryId`, `createdAt`
+                    )
+                    SELECT
+                        `id`, `amountCents`, `currency`, 'OTROS',
+                        COALESCE(
+                            `customCategoryName`,
+                            upper(substr(`category`, 1, 1)) || lower(substr(`category`, 2))
+                        ),
+                        `dateEpochDay`, `merchant`, `notes`, NULL, `createdAt`
+                    FROM `expenses`
+                    WHERE `type` = 'INGRESO'
+                    """.trimIndent()
+                )
+                db.execSQL("DELETE FROM `expenses` WHERE `type` = 'INGRESO'")
             }
         }
     }

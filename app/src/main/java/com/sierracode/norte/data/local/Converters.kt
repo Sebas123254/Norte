@@ -2,6 +2,7 @@ package com.sierracode.norte.data.local
 
 import androidx.room.TypeConverter
 import com.sierracode.norte.data.local.entity.*
+import com.sierracode.norte.data.settings.SalaryFrequency
 
 class Converters {
     @TypeConverter fun stringListToString(value: List<String>): String = value.joinToString("\n")
@@ -46,4 +47,10 @@ class Converters {
 
     @TypeConverter
     fun toPaymentMethod(s: String?): PaymentMethod? = s?.let { PaymentMethod.valueOf(it) }
+
+    @TypeConverter fun incomeCategoryToString(v: IncomeCategory): String = v.name
+    @TypeConverter fun stringToIncomeCategory(v: String): IncomeCategory = IncomeCategory.valueOf(v)
+
+    @TypeConverter fun salaryFrequencyToString(v: SalaryFrequency): String = v.name
+    @TypeConverter fun stringToSalaryFrequency(v: String): SalaryFrequency = SalaryFrequency.valueOf(v)
 }

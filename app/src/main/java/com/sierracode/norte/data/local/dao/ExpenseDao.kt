@@ -55,11 +55,4 @@ interface ExpenseDao {
         WHERE type = 'GASTO' AND dateEpochDay BETWEEN :start AND :end
     """)
     fun observeTotalExpenses(start: Long, end: Long): Flow<Long>
-
-    /** ✅ Nuevo — lo usa Dashboard (con rango de fechas) */
-    @Query("""
-        SELECT COALESCE(SUM(amountCents), 0) FROM expenses
-        WHERE type = 'INGRESO' AND dateEpochDay BETWEEN :start AND :end
-    """)
-    fun observeTotalIncome(start: Long, end: Long): Flow<Long>
 }

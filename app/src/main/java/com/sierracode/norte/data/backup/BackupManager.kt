@@ -9,6 +9,8 @@ import com.sierracode.norte.data.local.dao.DebtDao
 import com.sierracode.norte.data.local.dao.DocumentDao
 import com.sierracode.norte.data.local.dao.ExpenseDao
 import com.sierracode.norte.data.local.dao.GoalDao
+import com.sierracode.norte.data.local.dao.IncomeDao
+import com.sierracode.norte.data.local.dao.SalaryDao
 import com.sierracode.norte.data.local.entity.*
 import com.sierracode.norte.data.settings.*
 import com.sierracode.norte.workers.ReminderScheduler
@@ -39,6 +41,8 @@ class BackupManager @Inject constructor(
     private val expenseDao: ExpenseDao,
     private val goalDao: GoalDao,
     private val debtDao: DebtDao,
+    private val incomeDao: IncomeDao,
+    private val salaryDao: SalaryDao,
     private val settingsStore: SettingsStore,
 ) {
 
@@ -54,6 +58,8 @@ class BackupManager @Inject constructor(
     suspend fun exportBackup(outputStream: OutputStream) = withContext(Dispatchers.IO) {
         val documents = documentDao.getAll()
         val expenses = expenseDao.getAll()
+        val incomes = incomeDao.getAll()
+        val salaries = salaryDao.getAll()
         val goals = goalDao.getAll()
         val debts = debtDao.getAll()
         val movements = goalDao.getAllMovements()
@@ -65,6 +71,8 @@ class BackupManager @Inject constructor(
             put("settings", settingsToJson(settings))
             put("documents", documentsToJson(documents))
             put("expenses", expensesToJson(expenses))
+            put("incomes", incomesToJson(incomes))
+            put("salaries", salariesToJson(salaries))
             put("goals", goalsToJson(goals))
             put("debts", debtsToJson(debts))
             put("goalMovements", goalMovementsToJson(movements))
@@ -220,7 +228,19 @@ class BackupManager @Inject constructor(
 
             // 5. Parsear tablas
             val restoredDocuments = parseDocuments(rootObj.optJSONArray("documents"), appAttachmentsDir)
-            val restoredExpenses = parseExpenses(rootObj.optJSONArray("expenses"), appAttachmentsDir)
+            val restoredIncomes = parseIncomes(rootObj.optJSONArray("incomes")).toMutableList()
+            val restoredSalaries = parseSalaries(rootObj.optJSONArray("salaries")).toMutableList()
+            val expensesArray = rootObj.optJSONArray("expenses")
+            val restoredExpenses = if (schemaVersion <= 8) {
+                val (gastos, legacyIncomes) = parseLegacyExpensesAndIncomes(expensesArray, appAttachmentsDir)
+                restoredIncomes.addAll(legacyIncomes)
+                restoredSalaries.addAll(
+                    parseLegacySalarySources(rootObj.optJSONObject("settings")?.optJSONArray("salarySources"))
+                )
+                gastos
+            } else {
+                parseExpenses(expensesArray, appAttachmentsDir)
+            }
             val restoredGoals = parseGoals(rootObj.optJSONArray("goals"))
             val restoredDebts = parseDebts(rootObj.optJSONArray("debts"))
             val restoredMovements = parseGoalMovements(rootObj.optJSONArray("goalMovements"))
@@ -229,12 +249,16 @@ class BackupManager @Inject constructor(
             database.withTransaction {
                 documentDao.deleteAll()
                 expenseDao.deleteAll()
+                incomeDao.deleteAll()
+                salaryDao.deleteAll()
                 goalDao.deleteAllMovements()
                 goalDao.deleteAll()
                 debtDao.deleteAll()
 
                 documentDao.upsertAll(restoredDocuments)
                 expenseDao.upsertAll(restoredExpenses)
+                incomeDao.upsertAll(restoredIncomes)
+                salaryDao.upsertAll(restoredSalaries)
                 goalDao.upsertAll(restoredGoals)
                 goalDao.upsertAllMovements(restoredMovements)
                 debtDao.upsertAll(restoredDebts)
@@ -252,7 +276,7 @@ class BackupManager @Inject constructor(
      * Exporta todos los gastos a formato CSV con encabezados, codificación UTF-8 BOM y escape de caracteres.
      */
     suspend fun exportExpensesToCsv(outputStream: OutputStream) = withContext(Dispatchers.IO) {
-        val expenses = expenseDao.getAll()
+        val expenses = expenseDao.getAll().filter { it.type == TransactionType.GASTO }
         val writer = OutputStreamWriter(outputStream, Charsets.UTF_8).buffered()
 
         // UTF-8 BOM para compatibilidad con Microsoft Excel
@@ -299,12 +323,60 @@ class BackupManager @Inject constructor(
     }
 
     /**
+     * Exporta todos los ingresos a formato CSV con encabezados, codificación UTF-8 BOM y escape de caracteres.
+     */
+    suspend fun exportIncomesToCsv(outputStream: OutputStream) = withContext(Dispatchers.IO) {
+        val incomes = incomeDao.getAll()
+        val writer = OutputStreamWriter(outputStream, Charsets.UTF_8).buffered()
+
+        // UTF-8 BOM para compatibilidad con Microsoft Excel
+        writer.write("\uFEFF")
+
+        // Encabezados
+        val headers = listOf(
+            "ID",
+            "Fecha",
+            "Categoría",
+            "Monto",
+            "Moneda",
+            "Origen",
+            "Notas",
+            "Fecha de registro"
+        )
+        writer.write(headers.joinToString(",") { escapeCsv(it) } + "\r\n")
+
+        val dtf = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        for (i in incomes) {
+            val dateStr = if (i.dateEpochDay > 0) LocalDate.ofEpochDay(i.dateEpochDay).toString() else ""
+            val amountStr = String.format(Locale.US, "%.2f", i.amountCents / 100.0)
+            val createdStr = Instant.ofEpochMilli(i.createdAt)
+                .atZone(ZoneId.systemDefault())
+                .format(dtf)
+
+            val row = listOf(
+                i.id,
+                dateStr,
+                i.displayCategory,
+                amountStr,
+                i.currency,
+                i.source ?: "",
+                i.notes ?: "",
+                createdStr
+            )
+            writer.write(row.joinToString(",") { escapeCsv(it) } + "\r\n")
+        }
+        writer.flush()
+    }
+
+    /**
      * Elimina todos los datos de Room y borra los adjuntos guardados localmente.
      */
     suspend fun clearAllData() = withContext(Dispatchers.IO) {
         database.withTransaction {
             documentDao.deleteAll()
             expenseDao.deleteAll()
+            incomeDao.deleteAll()
+            salaryDao.deleteAll()
             goalDao.deleteAllMovements()
             goalDao.deleteAll()
             debtDao.deleteAll()
@@ -357,20 +429,6 @@ class BackupManager @Inject constructor(
         put("monthlyDebtBudgetCents", s.monthlyDebtBudgetCents)
         put("monthlyDebtBudgetPercent", s.monthlyDebtBudgetPercent)
         s.paymentStrategy?.let { put("paymentStrategy", it.name) }
-        put(
-            "salarySources",
-            JSONArray().apply {
-                s.salarySources.forEach { source ->
-                    val sourceJson = JSONObject().apply {
-                        put("id", source.id)
-                        put("name", source.name)
-                        put("amountCents", source.amountCents)
-                        put("frequency", source.frequency.name)
-                    }
-                    put(sourceJson)
-                }
-            }
-        )
     }
 
     private fun documentsToJson(list: List<Document>): JSONArray {
@@ -414,6 +472,47 @@ class BackupManager @Inject constructor(
                 e.photoUri?.let { put("photoUri", it) }
                 put("type", e.type.name)
                 put("createdAt", e.createdAt)
+            }
+            array.put(obj)
+        }
+        return array
+    }
+
+    private fun incomesToJson(list: List<Income>): JSONArray {
+        val array = JSONArray()
+        for (i in list) {
+            val obj = JSONObject().apply {
+                put("id", i.id)
+                put("amountCents", i.amountCents)
+                put("currency", i.currency)
+                put("category", i.category.name)
+                i.customCategoryName?.let { put("customCategoryName", it) }
+                put("dateEpochDay", i.dateEpochDay)
+                i.source?.let { put("source", it) }
+                i.notes?.let { put("notes", it) }
+                i.salaryId?.let { put("salaryId", it) }
+                put("createdAt", i.createdAt)
+            }
+            array.put(obj)
+        }
+        return array
+    }
+
+    private fun salariesToJson(list: List<Salary>): JSONArray {
+        val array = JSONArray()
+        for (s in list) {
+            val obj = JSONObject().apply {
+                put("id", s.id)
+                put("name", s.name)
+                s.origin?.let { put("origin", it) }
+                put("amountCents", s.amountCents)
+                put("frequency", s.frequency.name)
+                s.payDay?.let { put("payDay", it) }
+                put("active", s.active)
+                s.startDateEpochDay?.let { put("startDateEpochDay", it) }
+                s.notes?.let { put("notes", it) }
+                s.lastRemindedDueEpochDay?.let { put("lastRemindedDueEpochDay", it) }
+                put("createdAt", s.createdAt)
             }
             array.put(obj)
         }
@@ -517,23 +616,131 @@ class BackupManager @Inject constructor(
         val list = mutableListOf<Expense>()
         for (i in 0 until array.length()) {
             val obj = array.getJSONObject(i)
-            val rawPhotoUri = obj.optString("photoUri").takeIf { it.isNotBlank() && it != "null" }
-            val resolvedUri = resolveRestoredUri(rawPhotoUri, attachmentsDir)
+            list.add(parseSingleExpense(obj, attachmentsDir))
+        }
+        return list
+    }
 
+    private fun parseLegacyExpensesAndIncomes(
+        array: JSONArray?,
+        attachmentsDir: File
+    ): Pair<List<Expense>, List<Income>> {
+        if (array == null) return emptyList<Expense>() to emptyList()
+        val expenses = mutableListOf<Expense>()
+        val incomes = mutableListOf<Income>()
+        for (i in 0 until array.length()) {
+            val obj = array.getJSONObject(i)
+            val txType = runCatching { TransactionType.valueOf(obj.optString("type")) }
+                .getOrDefault(TransactionType.GASTO)
+            if (txType == TransactionType.INGRESO) {
+                val rawCategory = obj.optString("category").takeIf { it.isNotBlank() && it != "null" }
+                val rawCustomName = if (obj.has("customCategoryName") && !obj.isNull("customCategoryName")) {
+                    obj.getString("customCategoryName").takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+                val formattedOldCategory = rawCustomName ?: rawCategory?.let { cat ->
+                    cat.substring(0, 1).uppercase(Locale.ROOT) + cat.substring(1).lowercase(Locale.ROOT)
+                }
+                incomes.add(
+                    Income(
+                        id = obj.optString("id").ifEmpty { UUID.randomUUID().toString() },
+                        amountCents = obj.optLong("amountCents", 0L),
+                        currency = obj.optString("currency").takeIf { it.isNotBlank() && it != "null" } ?: "MXN",
+                        category = IncomeCategory.OTROS,
+                        customCategoryName = formattedOldCategory,
+                        dateEpochDay = obj.optLong("dateEpochDay", 0L),
+                        source = if (obj.has("merchant") && !obj.isNull("merchant")) obj.getString("merchant") else null,
+                        notes = if (obj.has("notes") && !obj.isNull("notes")) obj.getString("notes") else null,
+                        salaryId = null,
+                        createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                    )
+                )
+            } else {
+                expenses.add(parseSingleExpense(obj, attachmentsDir))
+            }
+        }
+        return expenses to incomes
+    }
+
+    private fun parseSingleExpense(obj: JSONObject, attachmentsDir: File): Expense {
+        val rawPhotoUri = obj.optString("photoUri").takeIf { it.isNotBlank() && it != "null" }
+        val resolvedUri = resolveRestoredUri(rawPhotoUri, attachmentsDir)
+        return Expense(
+            id = obj.optString("id").ifEmpty { UUID.randomUUID().toString() },
+            amountCents = obj.optLong("amountCents", 0L),
+            currency = obj.optString("currency").takeIf { it.isNotBlank() && it != "null" } ?: "MXN",
+            category = runCatching { ExpenseCategory.valueOf(obj.optString("category")) }.getOrDefault(ExpenseCategory.OTROS),
+            customCategoryName = if (obj.has("customCategoryName") && !obj.isNull("customCategoryName")) obj.getString("customCategoryName") else null,
+            dateEpochDay = obj.optLong("dateEpochDay", 0L),
+            merchant = if (obj.has("merchant") && !obj.isNull("merchant")) obj.getString("merchant") else null,
+            paymentMethod = runCatching { PaymentMethod.valueOf(obj.optString("paymentMethod")) }.getOrDefault(PaymentMethod.EFECTIVO),
+            notes = if (obj.has("notes") && !obj.isNull("notes")) obj.getString("notes") else null,
+            photoUri = resolvedUri,
+            type = runCatching { TransactionType.valueOf(obj.optString("type")) }.getOrDefault(TransactionType.GASTO),
+            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+        )
+    }
+
+    private fun parseIncomes(array: JSONArray?): List<Income> {
+        if (array == null) return emptyList()
+        val list = mutableListOf<Income>()
+        for (i in 0 until array.length()) {
+            val obj = array.getJSONObject(i)
             list.add(
-                Expense(
+                Income(
                     id = obj.optString("id").ifEmpty { UUID.randomUUID().toString() },
                     amountCents = obj.optLong("amountCents", 0L),
-                    currency = obj.optString("currency", "MXN"),
-                    category = runCatching { ExpenseCategory.valueOf(obj.optString("category")) }.getOrDefault(ExpenseCategory.OTROS),
+                    currency = obj.optString("currency").takeIf { it.isNotBlank() && it != "null" } ?: "MXN",
+                    category = runCatching { IncomeCategory.valueOf(obj.optString("category")) }.getOrDefault(IncomeCategory.OTROS),
                     customCategoryName = if (obj.has("customCategoryName") && !obj.isNull("customCategoryName")) obj.getString("customCategoryName") else null,
                     dateEpochDay = obj.optLong("dateEpochDay", 0L),
-                    merchant = if (obj.has("merchant") && !obj.isNull("merchant")) obj.getString("merchant") else null,
-                    paymentMethod = runCatching { PaymentMethod.valueOf(obj.optString("paymentMethod")) }.getOrDefault(PaymentMethod.EFECTIVO),
+                    source = if (obj.has("source") && !obj.isNull("source")) obj.getString("source") else null,
                     notes = if (obj.has("notes") && !obj.isNull("notes")) obj.getString("notes") else null,
-                    photoUri = resolvedUri,
-                    type = runCatching { TransactionType.valueOf(obj.optString("type")) }.getOrDefault(TransactionType.GASTO),
+                    salaryId = if (obj.has("salaryId") && !obj.isNull("salaryId")) obj.getString("salaryId") else null,
                     createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                )
+            )
+        }
+        return list
+    }
+
+    private fun parseSalaries(array: JSONArray?): List<Salary> {
+        if (array == null) return emptyList()
+        val list = mutableListOf<Salary>()
+        for (i in 0 until array.length()) {
+            val obj = array.getJSONObject(i)
+            list.add(
+                Salary(
+                    id = obj.optString("id").ifEmpty { UUID.randomUUID().toString() },
+                    name = if (obj.has("name") && !obj.isNull("name")) obj.getString("name") else "",
+                    origin = if (obj.has("origin") && !obj.isNull("origin")) obj.getString("origin") else null,
+                    amountCents = obj.optLong("amountCents", 0L),
+                    frequency = runCatching { SalaryFrequency.valueOf(obj.optString("frequency")) }.getOrDefault(SalaryFrequency.MONTHLY),
+                    payDay = if (obj.has("payDay") && !obj.isNull("payDay")) obj.getInt("payDay") else null,
+                    active = obj.optBoolean("active", true),
+                    startDateEpochDay = if (obj.has("startDateEpochDay") && !obj.isNull("startDateEpochDay")) obj.getLong("startDateEpochDay") else null,
+                    notes = if (obj.has("notes") && !obj.isNull("notes")) obj.getString("notes") else null,
+                    lastRemindedDueEpochDay = if (obj.has("lastRemindedDueEpochDay") && !obj.isNull("lastRemindedDueEpochDay")) obj.getLong("lastRemindedDueEpochDay") else null,
+                    createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                )
+            )
+        }
+        return list
+    }
+
+    private fun parseLegacySalarySources(array: JSONArray?): List<Salary> {
+        if (array == null) return emptyList()
+        val list = mutableListOf<Salary>()
+        for (i in 0 until array.length()) {
+            val obj = array.getJSONObject(i)
+            list.add(
+                Salary(
+                    id = obj.optString("id").ifEmpty { UUID.randomUUID().toString() },
+                    name = if (obj.has("name") && !obj.isNull("name")) obj.getString("name") else "",
+                    amountCents = obj.optLong("amountCents", 0L),
+                    frequency = runCatching { SalaryFrequency.valueOf(obj.optString("frequency")) }.getOrDefault(SalaryFrequency.MONTHLY),
+                    payDay = null
                 )
             )
         }

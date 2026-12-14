@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -117,6 +118,12 @@ fun ExpensesScreen(
                 TopAppBar(
                     title = { Text(stringResource(R.string.nav_expenses)) },
                     actions = {
+                        IconButton(onClick = { nav.navigate("incomes") }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.TrendingUp,
+                                contentDescription = stringResource(R.string.nav_incomes)
+                            )
+                        }
                         IconButton(onClick = { nav.navigate(com.sierracode.norte.ui.Route.Statistics.route) }) {
                             Icon(Icons.Filled.BarChart, contentDescription = stringResource(R.string.expense_ui_statistics))
                         }

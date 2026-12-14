@@ -30,10 +30,7 @@ class ExpenseRepository @Inject constructor(private val dao: ExpenseDao) {
         excludeId: String
     ): List<Expense> = dao.findDuplicates(amountCents, categoryName, dateEpochDay, type, excludeId)
 
-    /** ✅ Nuevos — los consume Dashboard */
+    /** ✅ Nuevo — lo consume Dashboard */
     fun observeTotalExpenses(start: Long, end: Long): Flow<Long> =
         dao.observeTotalExpenses(start, end)
-
-    fun observeTotalIncome(start: Long, end: Long): Flow<Long> =
-        dao.observeTotalIncome(start, end)
 }

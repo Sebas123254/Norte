@@ -26,7 +26,8 @@ object DatabaseModule {
                 AppDatabase.MIGRATION_4_5,
                 AppDatabase.MIGRATION_5_6,
                 AppDatabase.MIGRATION_6_7,
-                AppDatabase.MIGRATION_7_8
+                AppDatabase.MIGRATION_7_8,
+                AppDatabase.MIGRATION_8_9
             )
             .build()
 
@@ -34,4 +35,6 @@ object DatabaseModule {
     @Provides fun provideExpenseDao(db: AppDatabase): ExpenseDao = db.expenseDao()
     @Provides fun provideGoalDao(db: AppDatabase): GoalDao = db.goalDao()
     @Provides fun provideDebtDao(db: AppDatabase): DebtDao = db.debtDao()
+    @Provides fun provideIncomeDao(db: AppDatabase): IncomeDao = db.incomeDao()
+    @Provides fun provideSalaryDao(db: AppDatabase): SalaryDao = db.salaryDao()
 }

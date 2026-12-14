@@ -50,8 +50,8 @@ import com.sierracode.norte.data.local.entity.GoalMovement
 import com.sierracode.norte.data.local.entity.GoalPriority
 import com.sierracode.norte.data.local.entity.GoalStatus
 import com.sierracode.norte.data.local.repository.GoalRepository
+import com.sierracode.norte.data.local.repository.SalaryRepository
 import com.sierracode.norte.data.settings.SettingsStore
-import com.sierracode.norte.data.settings.monthlyEquivalentCents
 import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.asUiState
 import com.sierracode.norte.ui.components.EmptyState
@@ -168,6 +168,7 @@ data class DeletedGoalUndo(
 @HiltViewModel
 class GoalsViewModel @Inject constructor(
     private val repo: GoalRepository,
+    salaryRepo: SalaryRepository,
     private val settingsStore: SettingsStore,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
@@ -184,8 +185,14 @@ class GoalsViewModel @Inject constructor(
     val amountsVisible: StateFlow<Boolean> = settingsStore.settings
         .map { it.amountsVisible }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
-    val monthlyIncomeCents: StateFlow<Long> = settingsStore.settings
-        .map { runCatching { it.salarySources.monthlyEquivalentCents() }.getOrDefault(0L) }
+    val monthlyIncomeCents: StateFlow<Long> = salaryRepo.observeActive()
+        .map { salaries ->
+            runCatching {
+                salaries.fold(0L) { total, salary ->
+                    Math.addExact(total, salary.frequency.monthlyEquivalentCents(salary.amountCents))
+                }
+            }.getOrDefault(0L)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     private val refreshVersion = MutableStateFlow(0)
