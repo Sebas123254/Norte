@@ -82,11 +82,12 @@ fun NorteNavHost(
     val current = backstack?.destination?.route?.substringBefore('?')
     val selectedRoute = when {
         current == Route.Documents.route || current == "scanner" || current?.startsWith("document_form") == true || current?.startsWith("document/") == true -> Route.Documents.route
+        current == "incomes" || current == "salaries" -> Route.Expenses.route
         current?.startsWith("expenses/") == true -> Route.Expenses.route
         current?.startsWith("goals/") == true -> Route.Goals.route
         else -> current
     }
-    val showBottomBar = bottomItems.any { it.route == current }
+    val showBottomBar = bottomItems.any { it.route == current } || current == "incomes"
 
     Scaffold(
         bottomBar = {

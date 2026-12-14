@@ -41,6 +41,8 @@ import com.sierracode.norte.ui.components.SelectionTopBar
 import com.sierracode.norte.ui.components.rememberSelectionState
 import com.sierracode.norte.ui.components.UiStateErrorContent
 import com.sierracode.norte.ui.components.UiStateLoadingCards
+import com.sierracode.norte.ui.components.FinanceSection
+import com.sierracode.norte.ui.components.FinanceSectionSwitcher
 import com.sierracode.norte.util.formatDate
 import com.sierracode.norte.util.withTabularFigures
 import java.time.LocalDate
@@ -116,12 +118,6 @@ fun ExpensesScreen(
                 TopAppBar(
                     title = { Text(stringResource(R.string.nav_expenses)) },
                     actions = {
-                        IconButton(onClick = { nav.navigate("incomes") }) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.TrendingUp,
-                                contentDescription = stringResource(R.string.nav_incomes)
-                            )
-                        }
                         IconButton(onClick = { nav.navigate(com.sierracode.norte.ui.Route.Statistics.route) }) {
                             Icon(Icons.Filled.BarChart, contentDescription = stringResource(R.string.expense_ui_statistics))
                         }
@@ -144,7 +140,16 @@ fun ExpensesScreen(
             Modifier
                 .fillMaxSize()
         ) {
-            OutlinedTextField(
+            Column(
+                Modifier
+                    .fillMaxSize()
+            ) {
+                FinanceSectionSwitcher(
+                    selected = FinanceSection.GASTOS,
+                    onSelect = { nav.navigate("incomes") { launchSingleTop = true } },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+                OutlinedTextField(
                 value = query,
                 onValueChange = vm::setQuery,
                 placeholder = { Text(stringResource(R.string.expense_ui_search_hint)) },
@@ -294,6 +299,7 @@ fun ExpensesScreen(
             }
         }
     }
+}
 }
 
 @Composable
