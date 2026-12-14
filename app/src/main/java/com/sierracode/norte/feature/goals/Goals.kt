@@ -185,14 +185,7 @@ class GoalsViewModel @Inject constructor(
     val amountsVisible: StateFlow<Boolean> = settingsStore.settings
         .map { it.amountsVisible }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
-    val monthlyIncomeCents: StateFlow<Long> = salaryRepo.observeActive()
-        .map { salaries ->
-            runCatching {
-                salaries.fold(0L) { total, salary ->
-                    Math.addExact(total, salary.frequency.monthlyEquivalentCents(salary.amountCents))
-                }
-            }.getOrDefault(0L)
-        }
+    val monthlyIncomeCents: StateFlow<Long> = salaryRepo.observeMonthlyEquivalentCents()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     private val refreshVersion = MutableStateFlow(0)

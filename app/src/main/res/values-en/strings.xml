@@ -648,6 +648,7 @@
     <string name="incomes_ui_no_filter_matches">No matching incomes</string>
     <string name="incomes_ui_empty">No incomes yet</string>
     <string name="incomes_ui_add_income">Add income</string>
+    <string name="incomes_ui_setup_salaries">Set up salaries</string>
     <string name="incomes_ui_month_total">Monthly total</string>
     <string name="incomes_ui_filtered_total">Filtered total</string>
     <string name="incomes_card_category_date_format">%1$s · %2$s</string>

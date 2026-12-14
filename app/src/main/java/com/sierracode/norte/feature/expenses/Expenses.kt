@@ -34,7 +34,6 @@ import com.sierracode.norte.ui.AppHapticEvent
 import com.sierracode.norte.ui.rememberAppHaptics
 import com.sierracode.norte.data.local.entity.Expense
 import com.sierracode.norte.data.local.entity.ExpenseCategory
-import com.sierracode.norte.data.local.entity.TransactionType
 import com.sierracode.norte.ui.UiState
 import com.sierracode.norte.ui.components.EmptyState
 import com.sierracode.norte.ui.components.FilterPanelToggle
@@ -42,7 +41,6 @@ import com.sierracode.norte.ui.components.SelectionTopBar
 import com.sierracode.norte.ui.components.rememberSelectionState
 import com.sierracode.norte.ui.components.UiStateErrorContent
 import com.sierracode.norte.ui.components.UiStateLoadingCards
-import com.sierracode.norte.ui.theme.ExtendedTheme
 import com.sierracode.norte.util.formatDate
 import com.sierracode.norte.util.withTabularFigures
 import java.time.LocalDate
@@ -316,39 +314,13 @@ private fun TotalsCard(totals: FilterTotals, currency: String, amountsVisible: B
         Column(Modifier.padding(20.dp)) {
             Text(stringResource(R.string.expense_ui_filtered_total), style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(
-                    modifier = Modifier.semantics(mergeDescendants = true) {}
-                ) {
-                    Text(stringResource(R.string.expense_ui_expenses), style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        if (amountsVisible) formatMoney(totals.expenses, currency) else stringResource(R.string.dashboard_amount_hidden),
-                        style = MaterialTheme.typography.titleLarge.withTabularFigures(),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-                Column(
-                    modifier = Modifier.semantics(mergeDescendants = true) {}
-                ) {
-                    Text(stringResource(R.string.expense_ui_income), style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        if (amountsVisible) formatMoney(totals.incomes, currency) else stringResource(R.string.dashboard_amount_hidden),
-                        style = MaterialTheme.typography.titleLarge.withTabularFigures(),
-                        color = ExtendedTheme.success
-                    )
-                }
-                Column(
-                    modifier = Modifier.semantics(mergeDescendants = true) {},
-                    horizontalAlignment = Alignment.End
-                ) {
-                    Text(stringResource(R.string.expense_ui_balance), style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        if (amountsVisible) formatMoney(totals.balance, currency) else stringResource(R.string.dashboard_amount_hidden),
-                        style = MaterialTheme.typography.titleLarge.withTabularFigures(),
-                        fontWeight = FontWeight.Bold,
-                        color = if (totals.balance >= 0) ExtendedTheme.success else MaterialTheme.colorScheme.error
-                    )
-                }
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                Text(stringResource(R.string.expense_ui_expenses), style = MaterialTheme.typography.labelMedium)
+                Text(
+                    if (amountsVisible) formatMoney(totals.expenses, currency) else stringResource(R.string.dashboard_amount_hidden),
+                    style = MaterialTheme.typography.titleLarge.withTabularFigures(),
+                    color = MaterialTheme.colorScheme.error
+                )
             }
         }
     }
@@ -366,7 +338,6 @@ private fun ExpenseRow(
     onDelete: () -> Unit
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
-    val isIncome = expense.type == TransactionType.INGRESO
     val haptics = rememberAppHaptics()
 
     Card(
@@ -421,11 +392,11 @@ private fun ExpenseRow(
                 )
             }
             Text(
-                if (amountsVisible) (if (isIncome) "+" else "-") + formatMoney(expense.amountCents, currency)
+                if (amountsVisible) "-" + formatMoney(expense.amountCents, currency)
                 else stringResource(R.string.dashboard_amount_hidden),
                 style = MaterialTheme.typography.titleSmall.withTabularFigures(),
                 fontWeight = FontWeight.SemiBold,
-                color = if (isIncome) ExtendedTheme.success else MaterialTheme.colorScheme.error
+                color = MaterialTheme.colorScheme.error
             )
             Box {
                 IconButton(onClick = { menuOpen = true }) {

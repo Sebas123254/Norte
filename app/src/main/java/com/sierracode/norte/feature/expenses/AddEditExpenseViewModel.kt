@@ -34,11 +34,6 @@ class AddEditExpenseViewModel @Inject constructor(
 
     // ---- Form state (públicos para leer, solo se mutan desde los on*) ----
     var amountText by mutableStateOf(""); private set
-    var type by mutableStateOf(
-        savedStateHandle.get<String>("type")
-            ?.let { requestedType -> TransactionType.entries.firstOrNull { it.name == requestedType } }
-            ?: TransactionType.GASTO
-    ); private set
     var category by mutableStateOf(ExpenseCategory.COMIDA); private set
     var customCategoryName by mutableStateOf(""); private set
     var date by mutableStateOf(LocalDate.now()); private set
@@ -62,7 +57,6 @@ class AddEditExpenseViewModel @Inject constructor(
             viewModelScope.launch {
                 repo.getById(editingId)?.let { e ->
                     amountText = formatMoneyRaw(e.amountCents)
-                    type = e.type
                     category = e.category
                     customCategoryName = e.customCategoryName.orEmpty()
                     date = LocalDate.ofEpochDay(e.dateEpochDay)
@@ -83,8 +77,6 @@ class AddEditExpenseViewModel @Inject constructor(
         amountText = sanitizeDecimalInput(raw, maxFractionDigits = 2)
         error = null
     }
-
-    fun onTypeChange(t: TransactionType) { type = t }
 
     fun onCategoryChange(c: ExpenseCategory) {
         category = c
@@ -115,7 +107,7 @@ class AddEditExpenseViewModel @Inject constructor(
                     amountCents = cents!!,
                     categoryName = category.name,
                     dateEpochDay = date.toEpochDay(),
-                    type = type,
+                    type = TransactionType.GASTO,
                     excludeId = editingId.orEmpty()
                 )
                 if (dups.isNotEmpty()) { duplicateWarning = dups; return@launch }
@@ -142,7 +134,7 @@ class AddEditExpenseViewModel @Inject constructor(
             paymentMethod = paymentMethod,
             notes = notes.trim().ifBlank { null },
             photoUri = photoUri,
-            type = type
+            type = TransactionType.GASTO
         )
         repo.upsert(expense)
         savedEvent = true

@@ -123,10 +123,6 @@ fun NorteNavHost(
             composable(Route.Expenses.route) { ExpensesScreen(nav) }
             composable("expenses/add") { AddEditExpenseScreen(nav) }
             composable(
-                route = "expenses/add/{type}",
-                arguments = listOf(navArgument("type") { type = NavType.StringType })
-            ) { AddEditExpenseScreen(nav) }
-            composable(
                 route = "expenses/edit/{expenseId}",
                 arguments = listOf(navArgument("expenseId") { type = NavType.StringType })
             ) { AddEditExpenseScreen(nav) }

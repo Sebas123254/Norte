@@ -25,9 +25,7 @@ sealed interface MonthFilter {
     data object LastMonth : MonthFilter
 }
 
-data class FilterTotals(val expenses: Long, val incomes: Long) {
-    val balance: Long get() = incomes - expenses
-}
+data class FilterTotals(val expenses: Long)
 
 @HiltViewModel
 class ExpensesViewModel @Inject constructor(
@@ -81,13 +79,10 @@ class ExpensesViewModel @Inject constructor(
             UiState.Empty -> UiState.Empty
             is UiState.Error -> state
             is UiState.Loaded -> {
-                var expenses = 0L
-                var incomes = 0L
-                state.data.forEach { expense ->
-                    if (expense.type == TransactionType.GASTO) expenses += expense.amountCents
-                    else incomes += expense.amountCents
-                }
-                UiState.Loaded(FilterTotals(expenses, incomes))
+                val expenses = state.data
+                    .filter { it.type == TransactionType.GASTO }
+                    .sumOf { it.amountCents }
+                UiState.Loaded(FilterTotals(expenses))
             }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)

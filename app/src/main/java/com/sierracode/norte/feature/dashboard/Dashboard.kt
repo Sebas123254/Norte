@@ -217,12 +217,7 @@ class DashboardViewModel @Inject constructor(
             salaryRepo.observeActive(),
             monthIncomesBySalary
         ) { spent, recordedIncome, activeSalaries, incomesBySalary ->
-            val estimatedSalaryIncome = activeSalaries.fold(0L) { acc, salary ->
-                val monthlyEquivalent = salary.frequency.monthlyEquivalentCents(salary.amountCents)
-                val collected = incomesBySalary[salary.id] ?: 0L
-                val pending = (monthlyEquivalent - collected).coerceAtLeast(0L)
-                Math.addExact(acc, pending)
-            }
+            val estimatedSalaryIncome = calculatePendingSalaryIncome(activeSalaries, incomesBySalary)
             val income = Math.addExact(recordedIncome, estimatedSalaryIncome)
             MonthlySummary(
                 balance = income - spent,

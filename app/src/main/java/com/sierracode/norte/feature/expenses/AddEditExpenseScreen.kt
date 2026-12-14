@@ -35,9 +35,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -74,7 +71,6 @@ import com.sierracode.norte.ui.AppHapticEvent
 import com.sierracode.norte.ui.rememberAppHaptics
 import com.sierracode.norte.data.local.entity.ExpenseCategory
 import com.sierracode.norte.data.local.entity.PaymentMethod
-import com.sierracode.norte.data.local.entity.TransactionType
 import com.sierracode.norte.util.formatDate
 import com.sierracode.norte.util.money
 import com.sierracode.norte.util.sanitizeDecimalInput
@@ -149,24 +145,6 @@ fun AddEditExpenseScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(R.string.expense_form_type_section),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.semantics { heading() }
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    TransactionType.entries.forEachIndexed { index, type ->
-                        SegmentedButton(
-                            selected = vm.type == type,
-                            onClick = { vm.onTypeChange(type) },
-                            shape = SegmentedButtonDefaults.itemShape(index, TransactionType.entries.size),
-                            label = { Text(type.label()) }
-                        )
-                    }
-                }
             }
 
             Card(
@@ -388,13 +366,7 @@ fun AddEditExpenseScreen(
             ) {
                 Icon(Icons.Filled.Check, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    when {
-                        vm.isEditing -> stringResource(R.string.action_save_changes)
-                        vm.type == TransactionType.GASTO -> stringResource(R.string.expense_form_save_expense)
-                        else -> stringResource(R.string.expense_form_save_income)
-                    }
-                )
+                Text(stringResource(R.string.expense_form_save_expense))
             }
             Spacer(modifier = Modifier.height(8.dp))
         }

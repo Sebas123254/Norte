@@ -67,6 +67,13 @@ data class AppSettings(
     val amountsVisible: Boolean = true
 )
 
+internal fun encodeSalarySources(sources: List<SalarySource>): String =
+    sources.joinToString("\n") { source ->
+        val encodedName = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(source.name.toByteArray(UTF_8))
+        "${source.id}|${source.amountCents}|${source.frequency.name}|$encodedName"
+    }
+
 internal fun decodeSalarySources(encoded: String): List<SalarySource> {
     if (encoded.isEmpty()) return emptyList()
     val sources = encoded.split('\n').map { row ->
